@@ -191,6 +191,15 @@ epics:
         deliverable: Crs 枚举/结构、EPSG、WKT、ESRI WKT、自定义、垂直 CRS、.prj 解析
         acceptance: 常见 EPSG 与 ESRI WKT 样例解析正确；无效输入报可读错误
         verify: cargo test -p hgis-geom crs
+        status: done
+        note: >-
+          hgis-geom 默认启用 proj 特性（可用 --no-default-features 关闭）；新增 crs 模块：
+          Crs（name/kind/authority/code/epsg/dialect/wkt2/proj_string）+ CrsKind（Geographic/Projected/Vertical/Compound/Engineering/Other）+ CrsDialect；
+          支持 EPSG:xxxx 与纯数字、WKT1、WKT2、ESRI WKT（ArcGIS .prj）、PROJ 字符串（自动补 +type=crs）、.prj 内容与文件解析（去 BOM/NUL）；
+          is_equivalent（PROJ 语义等价，忽略轴顺序）；无效输入返回 GeomError::Crs 可读错误；
+          12 项 crs 测试通过（4326/3857/32650/4490/5773/5703/5498、ESRI WGS84/Web Mercator/CGCS2000 GK 且实际变换验证、WKT2 往返、自定义 PROJ 串、.prj、错误样例）；
+          cargo xtask ci 全绿（67 项 nextest + test-geom-min）。
+        done_at: 2026-12-24
       - id: T0013
         title: 动态投影变换管线
         size: M

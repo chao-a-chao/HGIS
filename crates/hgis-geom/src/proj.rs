@@ -349,6 +349,17 @@ impl ProjContext {
         &self.paths
     }
 
+    /// 原始 `PJ_CONTEXT` 指针（供同 crate 的 CRS 模块使用）。
+    pub(crate) fn raw(&self) -> *mut sys::PJ_CONTEXT {
+        self.raw
+    }
+
+    /// 最近一次 PROJ 错误的可读文本。
+    pub(crate) fn last_error_text(&self, context: impl std::fmt::Display) -> String {
+        let errno = unsafe { sys::proj_context_errno(self.raw) };
+        format!("{context}（{}）", errno_string(errno))
+    }
+
     /// PROJ 使用的 `proj.db` 路径。
     ///
     /// 优先返回本地数据目录中实际存在的 `proj.db`；若 PROJ 以 SQLite URI（`file:...`）方式报告则返回 `None`。

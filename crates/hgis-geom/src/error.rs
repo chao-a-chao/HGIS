@@ -15,6 +15,8 @@ pub enum GeomError {
     InvalidUnit(String),
     #[error("PROJ 错误: {0}")]
     Proj(String),
+    #[error("CRS 错误: {0}")]
+    Crs(String),
 }
 
 impl From<GeomError> for HgisError {

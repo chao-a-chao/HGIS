@@ -6,8 +6,9 @@ license.workspace = true
 rust-version.workspace = true
 
 [features]
-default = []
+default = ["proj"]
 # PROJ 静态链接（T0011）：启用后可从源码构建 PROJ 9.x 并提供 CRS 解析/坐标变换/网格下载。
+# 可用 --no-default-features 关闭，获得不依赖 PROJ 的轻量几何库。
 proj = ["dep:proj-sys", "dep:ureq"]
 
 [dependencies]

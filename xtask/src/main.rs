@@ -220,38 +220,14 @@ fn cmd_ci() -> ExitCode {
         failed.push("bench-compile");
     }
 
-    let has_cmake = Command::new("cmake")
-        .arg("--version")
-        .output()
-        .map(|out| out.status.success())
-        .unwrap_or(false);
-    if has_cmake {
-        if !run_step(
-            "clippy-proj",
-            "cargo",
-            &[
-                "clippy",
-                "-p",
-                "hgis-geom",
-                "--features",
-                "proj",
-                "--all-targets",
-                "--",
-                "-D",
-                "warnings",
-            ],
-        ) {
-            failed.push("clippy-proj");
-        }
-        if !run_step(
-            "test-proj",
-            "cargo",
-            &["test", "-p", "hgis-geom", "--features", "proj"],
-        ) {
-            failed.push("test-proj");
-        }
-    } else {
-        println!("\n==> proj: 未找到 cmake，跳过 PROJ 特性检查（安装 cmake 后自动启用）");
+    // T0012 起 hgis-geom 默认启用 proj 特性（上面的 clippy/test 已覆盖），
+    // 这里额外确认关闭默认特性时的轻量几何库仍可独立编译与测试。
+    if !run_step(
+        "test-geom-min",
+        "cargo",
+        &["test", "-p", "hgis-geom", "--no-default-features"],
+    ) {
+        failed.push("test-geom-min");
     }
 
     println!("\n==> layering");

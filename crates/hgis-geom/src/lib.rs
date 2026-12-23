@@ -7,6 +7,8 @@
 //! GeoArrow 互转占位 [`geoarrow`]。
 
 pub mod coord;
+#[cfg(feature = "proj")]
+pub mod crs;
 pub mod error;
 pub mod extent;
 pub mod geoarrow;
@@ -16,6 +18,8 @@ pub mod proj;
 pub mod units;
 
 pub use coord::Coord;
+#[cfg(feature = "proj")]
+pub use crs::{Crs, CrsDialect, CrsKind};
 pub use error::{GeomError, Result};
 pub use extent::Extent;
 pub use geoarrow::{CoordLayout, GeoArrowPlaceholder, GeoArrowType, ToGeoArrow};
