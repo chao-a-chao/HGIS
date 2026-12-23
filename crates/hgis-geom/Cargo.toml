@@ -13,6 +13,7 @@ proj = ["dep:proj-sys", "dep:ureq"]
 
 [dependencies]
 hgis-core.workspace = true
+geographiclib-rs = "0.2"
 serde.workspace = true
 thiserror.workspace = true
 proj-sys = { version = "0.28", features = ["bundled_proj"], optional = true }

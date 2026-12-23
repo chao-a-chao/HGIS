@@ -12,6 +12,7 @@ pub mod crs;
 pub mod error;
 pub mod extent;
 pub mod geoarrow;
+pub mod geodesic;
 pub mod geometry;
 #[cfg(feature = "proj")]
 pub mod proj;
@@ -25,6 +26,7 @@ pub use crs::{Crs, CrsDialect, CrsKind};
 pub use error::{GeomError, Result};
 pub use extent::Extent;
 pub use geoarrow::{CoordLayout, GeoArrowPlaceholder, GeoArrowType, ToGeoArrow};
+pub use geodesic::{Ellipsoid, GeodesicArea, GeodesicDirect, GeodesicInverse, GeodesicSolver};
 pub use geometry::{
     Geometry, LineString, MultiLineString, MultiPoint, MultiPolygon, Point, Polygon,
 };

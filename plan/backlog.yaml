@@ -226,6 +226,15 @@ epics:
         deliverable: 椭球距离/面积/方位/长度；WGS84 与 CGCS2000 椭球；与 GeographicLib 对照测试
         acceptance: 对照误差 < 1mm（距离）/ < 1e-6 相对（面积）
         verify: cargo test -p hgis-geom geodesic
+        status: done
+        note: >-
+          新增 geodesic 模块（依赖 geographiclib-rs 0.2.7）：Ellipsoid（WGS84/CGCS2000/GRS80/自定义 a+1/f）、
+          GeodesicSolver（inverse 距离+起终点方位角+弧长、direct 正算、distance/azimuth、polyline/line 长度、
+          polygon_area_perimeter 支持孔/任意绕向/退化环/空环、multi_polygon_area）；
+          10 项 geodesic 测试通过：GeographicLib 文档正算/反算/多边形面积参考值（1°×1° 赤道方块 12308778361.469452 m²、周长 443770.917248302 m）、
+          赤道 1° 与子午线象限参考值、正反算往返 <1mm、独立 Vincenty 实现交叉校验 <1mm、WGS84 与 CGCS2000 距离差 <1mm/面积相对差 <1e-6；
+          cargo xtask ci 全绿（85 项 nextest）。
+        done_at: 2026-12-24
       - id: T0015
         title: 中国坐标系测试集与校验
         size: M
