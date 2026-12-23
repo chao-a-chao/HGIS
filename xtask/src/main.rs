@@ -303,9 +303,159 @@ fn cmd_bench() -> ExitCode {
     }
 }
 
+fn run_inherit(name: &str, cmd: &str, args: &[&str]) -> bool {
+    println!("\n==> {name}: {cmd} {}", args.join(" "));
+    match Command::new(cmd).args(args).current_dir(root()).status() {
+        Ok(status) if status.success() => true,
+        Ok(status) => {
+            eprintln!("step failed: {name} ({status})");
+            false
+        }
+        Err(err) => {
+            eprintln!("step failed: {name}: {err}");
+            false
+        }
+    }
+}
+
+/// 仅在内容变化时写入文件；返回是否发生了更新。
+fn write_if_changed(dest: &Path, bytes: &[u8]) -> Result<bool, String> {
+    if let Ok(existing) = fs::read(dest)
+        && existing == bytes
+    {
+        return Ok(false);
+    }
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|err| format!("创建目录失败 {}: {err}", parent.display()))?;
+    }
+    fs::write(dest, bytes).map_err(|err| format!("写入失败 {}: {err}", dest.display()))?;
+    Ok(true)
+}
+
+/// 生成 UniFFI Swift 绑定（可重复执行：内容未变时不改写文件），并把静态库放到 SwiftPM 链接目录。
+fn cmd_gen_bindings(args: &[String]) -> ExitCode {
+    let release = args.iter().any(|arg| arg == "--release");
+    let profile = if release { "release" } else { "debug" };
+    let repo = root();
+
+    let mut lib_args: Vec<&str> = vec!["build", "-p", "hgis-ffi"];
+    if release {
+        lib_args.push("--release");
+    }
+    if !run_inherit("ffi-lib", "cargo", &lib_args) {
+        return ExitCode::FAILURE;
+    }
+
+    let mut bindgen_args: Vec<&str> = vec![
+        "build",
+        "-p",
+        "hgis-ffi",
+        "--features",
+        "cli",
+        "--bin",
+        "uniffi-bindgen",
+    ];
+    if release {
+        bindgen_args.push("--release");
+    }
+    if !run_inherit("uniffi-bindgen", "cargo", &bindgen_args) {
+        return ExitCode::FAILURE;
+    }
+
+    let target_dir = repo.join("target").join(profile);
+    let dylib = target_dir.join("libhgis_ffi.dylib");
+    let staticlib = target_dir.join("libhgis_ffi.a");
+    let bindgen = target_dir.join("uniffi-bindgen");
+    if !dylib.exists() {
+        eprintln!("gen-bindings: 找不到动态库 {}", dylib.display());
+        return ExitCode::FAILURE;
+    }
+
+    let tmp_dir = repo.join("target").join("bindings-tmp");
+    let _ = fs::remove_dir_all(&tmp_dir);
+    if let Err(err) = fs::create_dir_all(&tmp_dir) {
+        eprintln!("gen-bindings: 创建临时目录失败: {err}");
+        return ExitCode::FAILURE;
+    }
+
+    let out_dir_arg = tmp_dir.to_string_lossy().to_string();
+    let dylib_arg = dylib.to_string_lossy().to_string();
+    let bindgen_arg = bindgen.to_string_lossy().to_string();
+    if !run_inherit(
+        "generate",
+        &bindgen_arg,
+        &[
+            "generate",
+            "--library",
+            &dylib_arg,
+            "--language",
+            "swift",
+            "--out-dir",
+            &out_dir_arg,
+        ],
+    ) {
+        return ExitCode::FAILURE;
+    }
+
+    // 生成物落位：
+    //   apps/HGIS/Sources/HGISFFI/hgis_ffi.swift         Swift 绑定（HGISFFI target）
+    //   apps/HGIS/Sources/hgis_ffiFFI/include/hgis_ffiFFI.h  C 头文件（hgis_ffiFFI C target）
+    let swift_dest = repo.join("apps/HGIS/Sources/HGISFFI/hgis_ffi.swift");
+    let header_dest = repo.join("apps/HGIS/Sources/hgis_ffiFFI/include/hgis_ffiFFI.h");
+
+    let copies: [(&Path, &Path, &str); 2] = [
+        (&tmp_dir.join("hgis_ffi.swift"), &swift_dest, "Swift 绑定"),
+        (&tmp_dir.join("hgis_ffiFFI.h"), &header_dest, "C 头文件"),
+    ];
+    for (src, dest, label) in copies {
+        let bytes = match fs::read(src) {
+            Ok(bytes) => bytes,
+            Err(err) => {
+                eprintln!("gen-bindings: 读取 {} 失败: {err}", src.display());
+                return ExitCode::FAILURE;
+            }
+        };
+        match write_if_changed(dest, &bytes) {
+            Ok(true) => println!("updated  {label}: {}", dest.display()),
+            Ok(false) => println!("unchanged {label}: {}", dest.display()),
+            Err(err) => {
+                eprintln!("gen-bindings: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+
+    // 把静态库放到独立链接目录，避免与同目录下的 .dylib 冲突（ld 会优先选 dylib）。
+    let link_dir = repo.join("target/ffi-link").join(profile);
+    if let Err(err) = fs::create_dir_all(&link_dir) {
+        eprintln!("gen-bindings: 创建链接目录失败: {err}");
+        return ExitCode::FAILURE;
+    }
+    let link_lib = link_dir.join("libhgis_ffi.a");
+    if !staticlib.exists() {
+        eprintln!("gen-bindings: 找不到静态库 {}", staticlib.display());
+        return ExitCode::FAILURE;
+    }
+    let same = match (fs::metadata(&staticlib), fs::metadata(&link_lib)) {
+        (Ok(src_meta), Ok(dst_meta)) => {
+            src_meta.len() == dst_meta.len() && src_meta.modified().ok() == dst_meta.modified().ok()
+        }
+        _ => false,
+    };
+    if !same && let Err(err) = fs::copy(&staticlib, &link_lib) {
+        eprintln!("gen-bindings: 复制静态库失败: {err}");
+        return ExitCode::FAILURE;
+    }
+    println!("link     staticlib: {}", link_lib.display());
+
+    println!("\ngen-bindings: OK ({profile})");
+    ExitCode::SUCCESS
+}
+
 fn print_help() {
     println!(
-        "HGIS xtask\n\n用法: cargo xtask <command>\n\n命令:\n  ci             fmt + clippy + test + layering + deny\n  layering       检查 crate 依赖方向（L0–L6）\n  changed        列出工作区改动涉及的 crate\n  bench          运行基准（尚无基准时直接返回）\n  gen-bindings   生成 UniFFI Swift 绑定（T0004 实现）"
+        "HGIS xtask\n\n用法: cargo xtask <command>\n\n命令:\n  ci                       fmt + clippy + test + layering + deny\n  layering                 检查 crate 依赖方向（L0–L6）\n  changed                  列出工作区改动涉及的 crate\n  bench                    运行基准（尚无基准时直接返回）\n  gen-bindings [--release] 生成 UniFFI Swift 绑定并准备链接用静态库"
     );
 }
 
@@ -316,10 +466,7 @@ fn main() -> ExitCode {
         Some("layering") => cmd_layering(),
         Some("changed") => cmd_changed(),
         Some("bench") => cmd_bench(),
-        Some("gen-bindings") => {
-            eprintln!("gen-bindings: UniFFI 绑定生成尚未接入（T0004 实现）");
-            ExitCode::FAILURE
-        }
+        Some("gen-bindings") => cmd_gen_bindings(&args[1..]),
         Some("help" | "--help" | "-h") | None => {
             print_help();
             ExitCode::SUCCESS

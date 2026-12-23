@@ -8,6 +8,14 @@ rust-version.workspace = true
 [lib]
 crate-type = ["lib", "cdylib", "staticlib"]
 
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["cli"]
+
+[features]
+cli = ["uniffi/cli"]
+
 [dependencies]
 hgis-core.workspace = true
 hgis-geom.workspace = true
@@ -15,3 +23,6 @@ hgis-data.workspace = true
 hgis-map.workspace = true
 hgis-render.workspace = true
 hgis-engine.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+uniffi = { workspace = true, features = ["tokio"] }

@@ -20,6 +20,13 @@ OUT_DIR="$ROOT/build"
 APP="$OUT_DIR/$APP_NAME.app"
 
 echo "==> build $APP_NAME $VERSION ($CONFIG, build $BUILD)"
+export PATH="$HOME/.cargo/bin:$PATH"
+if [ "$CONFIG" = "release" ]; then
+  cargo xtask gen-bindings --release
+else
+  cargo xtask gen-bindings
+fi
+export HGIS_FFI_PROFILE="$CONFIG"
 swift build --disable-sandbox -c "$CONFIG" --package-path apps/HGIS
 BIN_DIR="$(swift build --disable-sandbox -c "$CONFIG" --package-path apps/HGIS --show-bin-path)"
 BIN="$BIN_DIR/$APP_NAME"

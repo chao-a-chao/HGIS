@@ -103,7 +103,16 @@ epics:
         deps: [T0002, T0003]
         deliverable: hgis-ffi 导出 hello/ping 命令、Swift 绑定生成脚本、async 与错误映射示例
         acceptance: Swift 调 Rust 异步命令成功；错误能映射为 Swift Error；重新生成绑定可重复
-        verify: cargo xtask gen-bindings && xcodebuild build
+        verify: cargo xtask gen-bindings && ./apps/HGIS/scripts/build.sh && ./apps/HGIS/scripts/test.sh
+        status: done
+        note: >-
+          hgis-ffi 导出 hello/ping/fail 与 Bridge 对象（uniffi 0.33，tokio 异步运行时，FfiError 四类错误映射）；
+          cargo xtask gen-bindings 构建 cdylib/staticlib 与 uniffi-bindgen，生成
+          apps/HGIS/Sources/HGISFFI/hgis_ffi.swift 与 Sources/hgis_ffiFFI/include/hgis_ffiFFI.h（内容未变不改写，重复执行 sha256 一致），
+          静态库放 target/ffi-link/<profile>/libhgis_ffi.a 供 SwiftPM 链接（HGISFFI target，HGISKit 通过 RustBridge 门面调用）；
+          本机无 xcodebuild，改用 SwiftPM 脚本；swift test 7 项通过（异步 ping 延迟生效、FfiError 映射为 Swift Error、Bridge 对象）；
+          release 配置同样验证通过。
+        done_at: 2026-12-23
       - id: T0005
         title: hgis-core 基础设施
         size: S
