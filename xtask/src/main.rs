@@ -198,7 +198,11 @@ fn cmd_ci() -> ExitCode {
     }
 
     if has_cargo_subcommand("nextest") {
-        if !run_step("test", "cargo", &["nextest", "run", "--workspace"]) {
+        if !run_step(
+            "test",
+            "cargo",
+            &["nextest", "run", "--workspace", "--profile", "ci"],
+        ) {
             failed.push("test");
         }
     } else {
@@ -206,6 +210,14 @@ fn cmd_ci() -> ExitCode {
         if !run_step("test", "cargo", &["test", "--workspace"]) {
             failed.push("test");
         }
+    }
+
+    if !run_step(
+        "bench-compile",
+        "cargo",
+        &["bench", "--workspace", "--no-run"],
+    ) {
+        failed.push("bench-compile");
     }
 
     println!("\n==> layering");
@@ -281,6 +293,79 @@ fn cmd_changed() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// 递归收集 criterion 的 `*/new/estimates.json`，汇总为 `target/bench-results/summary.json`。
+fn collect_bench_summary() -> Result<PathBuf, String> {
+    fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+        let entries =
+            fs::read_dir(dir).map_err(|err| format!("读取 {} 失败: {err}", dir.display()))?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, out)?;
+            } else if path
+                .file_name()
+                .is_some_and(|name| name == "estimates.json")
+                && path
+                    .parent()
+                    .and_then(Path::file_name)
+                    .is_some_and(|name| name == "new")
+            {
+                out.push(path);
+            }
+        }
+        Ok(())
+    }
+
+    let criterion_dir = root().join("target/criterion");
+    if !criterion_dir.is_dir() {
+        return Err("找不到 target/criterion（基准未运行？）".to_string());
+    }
+    let mut files = Vec::new();
+    walk(&criterion_dir, &mut files)?;
+    files.sort();
+
+    let mut benchmarks = Vec::new();
+    for file in files {
+        let relative = file
+            .strip_prefix(&criterion_dir)
+            .map_err(|err| err.to_string())?;
+        let name = relative
+            .to_string_lossy()
+            .trim_end_matches("/new/estimates.json")
+            .to_string();
+        let text = fs::read_to_string(&file)
+            .map_err(|err| format!("读取 {} 失败: {err}", file.display()))?;
+        let value: serde_json::Value = serde_json::from_str(&text)
+            .map_err(|err| format!("解析 {} 失败: {err}", file.display()))?;
+        let point = |key: &str| -> Option<f64> {
+            value
+                .get(key)
+                .and_then(|node| node.get("point_estimate"))
+                .and_then(serde_json::Value::as_f64)
+        };
+        benchmarks.push(serde_json::json!({
+            "name": name,
+            "mean_ns": point("mean"),
+            "median_ns": point("median"),
+            "std_dev_ns": point("std_dev"),
+        }));
+    }
+
+    let summary = serde_json::json!({
+        "tool": "criterion",
+        "benchmark_count": benchmarks.len(),
+        "benchmarks": benchmarks,
+    });
+    let out_dir = root().join("target/bench-results");
+    fs::create_dir_all(&out_dir)
+        .map_err(|err| format!("创建 {} 失败: {err}", out_dir.display()))?;
+    let out_path = out_dir.join("summary.json");
+    let pretty = serde_json::to_string_pretty(&summary).map_err(|err| err.to_string())?;
+    fs::write(&out_path, pretty)
+        .map_err(|err| format!("写入 {} 失败: {err}", out_path.display()))?;
+    Ok(out_path)
+}
+
 fn cmd_bench() -> ExitCode {
     let has_bench = fs::read_dir(root().join("crates"))
         .map(|entries| {
@@ -293,13 +378,21 @@ fn cmd_bench() -> ExitCode {
         })
         .unwrap_or(false);
     if !has_bench {
-        println!("bench: 尚无基准（T0006 将加入 criterion 基准框架）");
+        println!("bench: 尚无基准（在 crates/<crate>/benches/ 添加 criterion 基准）");
         return ExitCode::SUCCESS;
     }
-    if run_step("bench", "cargo", &["bench", "--workspace"]) {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
+    if !run_step("bench", "cargo", &["bench", "--workspace"]) {
+        return ExitCode::FAILURE;
+    }
+    match collect_bench_summary() {
+        Ok(path) => {
+            println!("\nbench summary: {}", path.display());
+            ExitCode::SUCCESS
+        }
+        Err(err) => {
+            eprintln!("bench: 汇总结果失败: {err}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -455,7 +548,7 @@ fn cmd_gen_bindings(args: &[String]) -> ExitCode {
 
 fn print_help() {
     println!(
-        "HGIS xtask\n\n用法: cargo xtask <command>\n\n命令:\n  ci                       fmt + clippy + test + layering + deny\n  layering                 检查 crate 依赖方向（L0–L6）\n  changed                  列出工作区改动涉及的 crate\n  bench                    运行基准（尚无基准时直接返回）\n  gen-bindings [--release] 生成 UniFFI Swift 绑定并准备链接用静态库"
+        "HGIS xtask\n\n用法: cargo xtask <command>\n\n命令:\n  ci                       fmt + clippy + test + layering + bench-compile + deny\n  layering                 检查 crate 依赖方向（L0–L6）\n  changed                  列出工作区改动涉及的 crate\n  bench                    运行全部基准并产出 target/bench-results/summary.json\n  gen-bindings [--release] 生成 UniFFI Swift 绑定并准备链接用静态库"
     );
 }
 

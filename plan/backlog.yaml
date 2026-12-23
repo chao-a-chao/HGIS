@@ -130,6 +130,13 @@ epics:
         deliverable: tests/ 黄金数据目录说明、criterion 基准模板、insta 快照、nextest 配置
         acceptance: 示例基准与快照测试可运行；CI 可产出基准结果文件
         verify: cargo bench --no-run && cargo nextest run
+        status: done
+        note: >-
+          新增 tests/README.md 与 data/{golden,fixtures,generated} 目录约定；.config/nextest.toml（default/ci profile，ci 输出 JUnit 到 target/nextest/ci/junit.xml）；
+          hgis-core 增加 criterion 基准模板 benches/core_bench.rs（取消令牌/内存预算/错误格式化，6 个基准）与 insta 快照测试 tests/snapshot.rs（3 个 .snap）；
+          xtask ci 增加 nextest --profile ci 与 bench --no-run；xtask bench 运行全部基准并汇总 target/bench-results/summary.json；
+          已安装 cargo-nextest 0.9.154；验证 26 项 nextest 全绿、cargo bench --no-run 通过、cargo xtask bench 产出 6 条结果。
+        done_at: 2026-12-24
       - id: T0007
         title: 打包脚本 v0
         size: M

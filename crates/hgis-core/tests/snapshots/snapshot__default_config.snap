@@ -1,0 +1,9 @@
+---
+source: crates/hgis-core/tests/snapshot.rs
+expression: config
+---
+Config {
+    memory_budget_bytes: 1073741824,
+    scratch_dir: None,
+    log_level: Info,
+}

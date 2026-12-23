@@ -1,0 +1,30 @@
+---
+source: crates/hgis-core/tests/snapshot.rs
+expression: codes
+---
+[
+    (
+        "Io",
+        "E_IO",
+    ),
+    (
+        "Input",
+        "E_INPUT",
+    ),
+    (
+        "Unsupported",
+        "E_UNSUPPORTED",
+    ),
+    (
+        "Cancelled",
+        "E_CANCELLED",
+    ),
+    (
+        "Budget",
+        "E_BUDGET",
+    ),
+    (
+        "Internal",
+        "E_INTERNAL",
+    ),
+]

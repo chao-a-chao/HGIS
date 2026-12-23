@@ -1,0 +1,22 @@
+# nextest 配置（https://nexte.st/docs/configuration/）
+
+[profile.default]
+# 单个测试超过 60s 视为慢，超过 2 个周期终止
+slow-timeout = { period = "60s", terminate-after = 2 }
+fail-fast = true
+status-level = "pass"
+final-status-level = "flaky"
+# 重试 0 次：测试应当确定性通过
+retries = 0
+
+[profile.ci]
+fail-fast = false
+slow-timeout = { period = "30s", terminate-after = 3 }
+status-level = "fail"
+final-status-level = "all"
+retries = 0
+
+[profile.ci.junit]
+path = "junit.xml"
+store-success-output = false
+store-failure-output = true
