@@ -207,6 +207,18 @@ epics:
         deliverable: 变换管线缓存、批量坐标转换、变换警告元数据、线程安全
         acceptance: 万点批量转换耗时达标；缓存命中；警告可透传到 UI
         verify: cargo test -p hgis-geom transform
+        status: done
+        note: >-
+          重构 ProjContext 为 Rc 句柄（Clone，Transform 独立持有上下文，不再有生命周期耦合）；新增 transform 模块：
+          TransformPipeline（Send+Sync 共享管线，CRS 缓存与变换元数据缓存单飞、统计 crs/spec 命中、transforms_compiled/transform_calls）、
+          TransformSession（线程内会话，缓存已编译 PROJ 变换，批量/单点变换）、
+          TransformWarning（BallparkTransformation/MissingGrid/NotInstantiable/NoOperation，含稳定 code 与中文 message）、
+          TransformInfo（操作名/精度/ballpark/警告）、TransformOutcome（transformed/total/info/warnings 透传 UI）；
+          警告基于 PROJ 操作工厂（忽略网格可用性列出候选操作，检查 is_instantiable/has_ballpark/grid_used/accuracy）；
+          11 项 transform 测试通过：缓存命中统计、万点批量 10k 4326→3857 实测 ~17ms（约 59 万点/秒，断言 <200ms）并往返误差 <1e-9 度、
+          4 线程共享管线并发安全、ballpark（4326→4230）、缺网格（4326→4267 报 ca_nrc_ntv2_0.tif）、无操作（4326→5703）、错误透传；
+          cargo xtask ci 全绿（75 项 nextest）。
+        done_at: 2026-12-24
       - id: T0014
         title: 测地量算
         size: M

@@ -15,6 +15,8 @@ pub mod geoarrow;
 pub mod geometry;
 #[cfg(feature = "proj")]
 pub mod proj;
+#[cfg(feature = "proj")]
+pub mod transform;
 pub mod units;
 
 pub use coord::Coord;
@@ -25,6 +27,11 @@ pub use extent::Extent;
 pub use geoarrow::{CoordLayout, GeoArrowPlaceholder, GeoArrowType, ToGeoArrow};
 pub use geometry::{
     Geometry, LineString, MultiLineString, MultiPoint, MultiPolygon, Point, Polygon,
+};
+#[cfg(feature = "proj")]
+pub use transform::{
+    TransformInfo, TransformOutcome, TransformPipeline, TransformSession, TransformStats,
+    TransformWarning,
 };
 pub use units::{AngleUnit, AreaUnit, LinearUnit, convert_angle, convert_area, convert_length};
 

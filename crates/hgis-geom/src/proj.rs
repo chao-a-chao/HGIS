@@ -10,10 +10,10 @@
 
 use std::ffi::{CStr, CString};
 use std::io::Read;
-use std::marker::PhantomData;
 use std::os::raw::c_char;
 use std::path::{Path, PathBuf};
 use std::ptr;
+use std::rc::Rc;
 use std::time::Duration;
 
 use proj_sys as sys;
@@ -292,11 +292,27 @@ impl Drop for CrsDefinition {
     }
 }
 
-/// PROJ 上下文（封装 `PJ_CONTEXT`，`!Send + !Sync`）。
-pub struct ProjContext {
+struct ContextInner {
     raw: *mut sys::PJ_CONTEXT,
     paths: ProjPaths,
-    _not_send: PhantomData<*mut ()>,
+}
+
+impl Drop for ContextInner {
+    fn drop(&mut self) {
+        if !self.raw.is_null() {
+            unsafe {
+                sys::proj_context_destroy(self.raw);
+            }
+        }
+    }
+}
+
+/// PROJ 上下文（内部引用计数；`!Send + !Sync`，每个工作线程各自持有）。
+///
+/// `Transform` 会克隆内部句柄，因此变换对象可以安全地独立于上下文的变量生命周期存在。
+#[derive(Clone)]
+pub struct ProjContext {
+    inner: Rc<ContextInner>,
 }
 
 impl ProjContext {
@@ -308,9 +324,7 @@ impl ProjContext {
             return Err(GeomError::Proj("无法创建 PROJ 上下文".to_string()));
         }
         let context = Self {
-            raw,
-            paths,
-            _not_send: PhantomData,
+            inner: Rc::new(ContextInner { raw, paths }),
         };
         context.apply_paths()?;
         Ok(context)
@@ -322,41 +336,43 @@ impl ProjContext {
     }
 
     fn apply_paths(&self) -> Result<()> {
+        let raw = self.inner.raw;
+        let paths = &self.inner.paths;
         // 缓存目录作为 PROJ 用户可写目录
-        let cache = cstring(&self.paths.cache_dir.to_string_lossy())?;
+        let cache = cstring(&paths.cache_dir.to_string_lossy())?;
         unsafe {
-            sys::proj_context_set_user_writable_directory(self.raw, cache.as_ptr(), 1);
+            sys::proj_context_set_user_writable_directory(raw, cache.as_ptr(), 1);
             // 静态构建未启用 CURL/TIFF，禁用 PROJ 内置网络，网格由 GridCache 负责
-            sys::proj_context_set_enable_network(self.raw, 0);
+            sys::proj_context_set_enable_network(raw, 0);
         }
 
         let mut search: Vec<CString> = Vec::new();
-        for dir in &self.paths.data_dirs {
+        for dir in &paths.data_dirs {
             if dir.is_dir() {
                 search.push(cstring(&dir.to_string_lossy())?);
             }
         }
-        search.push(cstring(&self.paths.cache_dir.to_string_lossy())?);
+        search.push(cstring(&paths.cache_dir.to_string_lossy())?);
         let ptrs: Vec<*const c_char> = search.iter().map(|item| item.as_ptr()).collect();
         unsafe {
-            sys::proj_context_set_search_paths(self.raw, ptrs.len() as i32, ptrs.as_ptr());
+            sys::proj_context_set_search_paths(raw, ptrs.len() as i32, ptrs.as_ptr());
         }
         Ok(())
     }
 
     /// 当前路径配置。
     pub fn paths(&self) -> &ProjPaths {
-        &self.paths
+        &self.inner.paths
     }
 
-    /// 原始 `PJ_CONTEXT` 指针（供同 crate 的 CRS 模块使用）。
+    /// 原始 `PJ_CONTEXT` 指针（供同 crate 的 CRS / 变换模块使用）。
     pub(crate) fn raw(&self) -> *mut sys::PJ_CONTEXT {
-        self.raw
+        self.inner.raw
     }
 
     /// 最近一次 PROJ 错误的可读文本。
     pub(crate) fn last_error_text(&self, context: impl std::fmt::Display) -> String {
-        let errno = unsafe { sys::proj_context_errno(self.raw) };
+        let errno = unsafe { sys::proj_context_errno(self.inner.raw) };
         format!("{context}（{}）", errno_string(errno))
     }
 
@@ -364,10 +380,10 @@ impl ProjContext {
     ///
     /// 优先返回本地数据目录中实际存在的 `proj.db`；若 PROJ 以 SQLite URI（`file:...`）方式报告则返回 `None`。
     pub fn database_path(&self) -> Option<PathBuf> {
-        if let Some(local) = self.paths.find_proj_db() {
+        if let Some(local) = self.inner.paths.find_proj_db() {
             return Some(local);
         }
-        let ptr = unsafe { sys::proj_context_get_database_path(self.raw) };
+        let ptr = unsafe { sys::proj_context_get_database_path(self.inner.raw) };
         if ptr.is_null() {
             return None;
         }
@@ -398,9 +414,9 @@ impl ProjContext {
     }
 
     /// 解析 CRS 定义（`EPSG:xxxx`、WKT、PROJ 字符串等）。
-    pub fn parse(&mut self, definition: &str) -> Result<CrsDefinition> {
+    pub fn parse(&self, definition: &str) -> Result<CrsDefinition> {
         let def = cstring(definition)?;
-        let raw = unsafe { sys::proj_create(self.raw, def.as_ptr()) };
+        let raw = unsafe { sys::proj_create(self.inner.raw, def.as_ptr()) };
         if raw.is_null() {
             return Err(self.last_error(format!("无法解析 CRS 定义: {definition}")));
         }
@@ -411,7 +427,7 @@ impl ProjContext {
     }
 
     /// 创建源 → 目标的坐标变换（已按可视化轴顺序规范化）。
-    pub fn transform<'a>(&'a mut self, source: &str, target: &str) -> Result<Transform<'a>> {
+    pub fn transform(&self, source: &str, target: &str) -> Result<Transform> {
         Transform::create(self, source, target)
     }
 
@@ -419,7 +435,7 @@ impl ProjContext {
     ///
     /// 任一坐标变换失败时立即返回错误（已变换的坐标保留）。
     pub fn transform_coords(
-        &mut self,
+        &self,
         source: &str,
         target: &str,
         coords: &mut [Coord],
@@ -429,39 +445,29 @@ impl ProjContext {
     }
 
     fn last_error(&self, context: impl std::fmt::Display) -> GeomError {
-        let errno = unsafe { sys::proj_context_errno(self.raw) };
+        let errno = unsafe { sys::proj_context_errno(self.inner.raw) };
         let message = errno_string(errno);
         GeomError::Proj(format!("{context}（{message}）"))
     }
 }
 
-impl Drop for ProjContext {
-    fn drop(&mut self) {
-        if !self.raw.is_null() {
-            unsafe {
-                sys::proj_context_destroy(self.raw);
-            }
-        }
-    }
-}
-
-/// 坐标变换对象（生命周期绑定到 [`ProjContext`]）。
-pub struct Transform<'a> {
+/// 坐标变换对象（持有上下文句柄；`!Send + !Sync`，在单个线程内使用）。
+pub struct Transform {
     raw: *mut sys::PJ,
-    _ctx: PhantomData<&'a mut ProjContext>,
+    _ctx: Rc<ContextInner>,
 }
 
-impl<'a> Transform<'a> {
-    fn create(ctx: &'a mut ProjContext, source: &str, target: &str) -> Result<Self> {
+impl Transform {
+    pub(crate) fn create(ctx: &ProjContext, source: &str, target: &str) -> Result<Self> {
         let src = cstring(source)?;
         let dst = cstring(target)?;
         let raw = unsafe {
-            sys::proj_create_crs_to_crs(ctx.raw, src.as_ptr(), dst.as_ptr(), ptr::null_mut())
+            sys::proj_create_crs_to_crs(ctx.raw(), src.as_ptr(), dst.as_ptr(), ptr::null_mut())
         };
         if raw.is_null() {
             return Err(ctx.last_error(format!("无法创建变换 {source} -> {target}")));
         }
-        let normalized = unsafe { sys::proj_normalize_for_visualization(ctx.raw, raw) };
+        let normalized = unsafe { sys::proj_normalize_for_visualization(ctx.raw(), raw) };
         if normalized.is_null() {
             unsafe {
                 sys::proj_destroy(raw);
@@ -473,7 +479,7 @@ impl<'a> Transform<'a> {
         }
         Ok(Self {
             raw: normalized,
-            _ctx: PhantomData,
+            _ctx: Rc::clone(&ctx.inner),
         })
     }
 
@@ -515,7 +521,7 @@ impl<'a> Transform<'a> {
     }
 }
 
-impl Drop for Transform<'_> {
+impl Drop for Transform {
     fn drop(&mut self) {
         if !self.raw.is_null() {
             unsafe {
@@ -674,7 +680,7 @@ mod tests {
     #[test]
     fn bundled_proj_version_and_database() {
         let cache = temp_dir("version");
-        let mut ctx = ProjContext::new(test_paths(&cache)).unwrap();
+        let ctx = ProjContext::new(test_paths(&cache)).unwrap();
         let info = ctx.info();
         assert!(info.major >= 9, "PROJ 主版本应 >= 9，实际 {}", info.version);
         assert!(info.version.contains("9.9"), "version = {}", info.version);
@@ -690,7 +696,7 @@ mod tests {
     #[test]
     fn epsg_parse_and_offline_transform() {
         let cache = temp_dir("transform");
-        let mut ctx = ProjContext::new(test_paths(&cache)).unwrap();
+        let ctx = ProjContext::new(test_paths(&cache)).unwrap();
 
         // EPSG:4326 -> EPSG:3857（球面墨卡托），与解析公式对照
         let (lon, lat) = (116.391_f64, 39.907_f64);
@@ -731,7 +737,7 @@ mod tests {
     #[test]
     fn transform_many_batch() {
         let cache = temp_dir("batch");
-        let mut ctx = ProjContext::new(test_paths(&cache)).unwrap();
+        let ctx = ProjContext::new(test_paths(&cache)).unwrap();
         let mut coords: Vec<Coord> = (0..1000)
             .map(|i| Coord::new(100.0 + (i as f64) * 0.01, 20.0 + (i as f64) * 0.005))
             .collect();
@@ -754,7 +760,7 @@ mod tests {
     #[test]
     fn invalid_crs_and_coordinates_report_errors() {
         let cache = temp_dir("invalid");
-        let mut ctx = ProjContext::new(test_paths(&cache)).unwrap();
+        let ctx = ProjContext::new(test_paths(&cache)).unwrap();
         let err = ctx.parse("EPSG:999999").unwrap_err();
         assert!(matches!(err, GeomError::Proj(_)));
         let err = ctx.transform("EPSG:999999", "EPSG:4326").err().unwrap();

@@ -89,12 +89,12 @@ impl Eq for Crs {}
 impl Crs {
     /// 由 EPSG 代码构造（如 `4326`、`3857`、`4490`、`5703`）。
     pub fn from_epsg(code: u32) -> Result<Self> {
-        let mut ctx = ProjContext::from_env()?;
-        Self::parse_epsg_with(&mut ctx, code)
+        let ctx = ProjContext::from_env()?;
+        Self::parse_epsg_with(&ctx, code)
     }
 
     /// 在已有上下文中由 EPSG 代码构造（复用 `proj.db` 连接）。
-    pub fn parse_epsg_with(ctx: &mut ProjContext, code: u32) -> Result<Self> {
+    pub fn parse_epsg_with(ctx: &ProjContext, code: u32) -> Result<Self> {
         let definition = format!("EPSG:{code}");
         Self::parse_in(ctx, &definition, &definition, CrsDialect::Epsg)
             .map_err(|err| GeomError::Crs(format!("未知的 EPSG 代码 {code}: {err}")))
@@ -102,12 +102,12 @@ impl Crs {
 
     /// 解析用户输入：`EPSG:xxxx` / 纯数字 / WKT1 / WKT2 / ESRI WKT / PROJ 字符串。
     pub fn from_user_input(input: &str) -> Result<Self> {
-        let mut ctx = ProjContext::from_env()?;
-        Self::parse_with(&mut ctx, input)
+        let ctx = ProjContext::from_env()?;
+        Self::parse_with(&ctx, input)
     }
 
     /// 在已有上下文中解析用户输入。
-    pub fn parse_with(ctx: &mut ProjContext, input: &str) -> Result<Self> {
+    pub fn parse_with(ctx: &ProjContext, input: &str) -> Result<Self> {
         let cleaned = clean_definition(input);
         if cleaned.is_empty() {
             return Err(GeomError::Crs(
@@ -141,8 +141,8 @@ impl Crs {
                 )));
             }
         };
-        let mut ctx = ProjContext::from_env()?;
-        Self::parse_in(&mut ctx, &cleaned, &cleaned, dialect)
+        let ctx = ProjContext::from_env()?;
+        Self::parse_in(&ctx, &cleaned, &cleaned, dialect)
     }
 
     /// 按 ESRI WKT 解析（ArcGIS `.prj` 格式）。
@@ -151,8 +151,8 @@ impl Crs {
         if cleaned.is_empty() {
             return Err(GeomError::Crs("ESRI WKT 定义为空".to_string()));
         }
-        let mut ctx = ProjContext::from_env()?;
-        Self::parse_in(&mut ctx, &cleaned, &cleaned, CrsDialect::EsriWkt)
+        let ctx = ProjContext::from_env()?;
+        Self::parse_in(&ctx, &cleaned, &cleaned, CrsDialect::EsriWkt)
     }
 
     /// 由 PROJ 字符串解析（自动补全 `+type=crs`）。
@@ -164,9 +164,9 @@ impl Crs {
                 preview(&cleaned)
             )));
         }
-        let mut ctx = ProjContext::from_env()?;
+        let ctx = ProjContext::from_env()?;
         let normalized = normalize_proj_string(&cleaned);
-        Self::parse_in(&mut ctx, &normalized, &cleaned, CrsDialect::ProjString)
+        Self::parse_in(&ctx, &normalized, &cleaned, CrsDialect::ProjString)
     }
 
     /// 解析 `.prj` 文件内容（去除 BOM / 首尾空白 / NUL）。
@@ -188,7 +188,7 @@ impl Crs {
     }
 
     fn parse_in(
-        ctx: &mut ProjContext,
+        ctx: &ProjContext,
         definition: &str,
         original: &str,
         dialect: CrsDialect,
@@ -211,7 +211,7 @@ impl Crs {
     }
 
     fn extract(
-        ctx: &mut ProjContext,
+        ctx: &ProjContext,
         raw: *mut sys::PJ,
         definition: &str,
         original: &str,
@@ -610,7 +610,7 @@ mod tests {
         );
 
         // 用解析出的 ESRI WKT 做真实变换：中央经线 114°E 上东偏移应为 500000
-        let mut ctx = ProjContext::from_env().unwrap();
+        let ctx = ProjContext::from_env().unwrap();
         let mut transform = ctx
             .transform("EPSG:4490", crs.to_proj_string())
             .expect("应能建立变换");

@@ -1,14 +1,14 @@
 # HGIS 进度看板
 
 > 本文件由 `ruby plan/tools/plan.rb board` 从 `plan/backlog.yaml` 生成，请勿手工编辑。
-> 最近生成：2026-12-24 00:12（Asia/Shanghai）
+> 最近生成：2026-12-24 00:15（Asia/Shanghai）
 
 ## 总进度
 
 | 指标 | 数值 |
 | --- | --- |
 | 任务总数 | 193 |
-| 已完成 | 10（5.2%） |
+| 已完成 | 11（5.7%） |
 | 进行中 | 0 |
 | 待验收 | 0 |
 | 阻塞 | 0 |
@@ -18,7 +18,7 @@
 
 | 阶段 | 名称 | 总数 | 完成 | 进行中 | 阻塞 | 待验收 | 完成率 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P0 | 底座打通 | 43 | 10 | 0 | 0 | 0 | 23.3% |
+| P0 | 底座打通 | 43 | 11 | 0 | 0 | 0 | 25.6% |
 | P1 | 制图 MVP | 57 | 0 | 0 | 0 | 0 | 0.0% |
 | P2 | 编辑 + 核心地理处理 | 45 | 0 | 0 | 0 | 0 | 0.0% |
 | P3 | 扩展模块全量 | 28 | 0 | 0 | 0 | 0 | 0.0% |
@@ -28,8 +28,8 @@
 
 | ID | 阶段 | 任务 | 大小 | 验证 |
 | --- | --- | --- | --- | --- |
-| T0013 | P0 | 动态投影变换管线 | M | `cargo test -p hgis-geom transform` |
 | T0014 | P0 | 测地量算 | M | `cargo test -p hgis-geom geodesic` |
+| T0015 | P0 | 中国坐标系测试集与校验 | M | `cargo test -p hgis-geom --test china_crs` |
 | T0020 | P0 | GeoArrow 要素模型与 FeatureCollection | L | `cargo test -p hgis-data model` |
 | T0026 | P0 | GDAL 兼容层打包与 FileGDB 读取 | L | `./packaging/check_gdal.sh && cargo test -p hgis-data --features gdal fgdb` |
 | T0030 | P0 | wgpu 初始化与 NSView/CAMetalLayer 嵌入 | L | `xcodebuild build && 手工运行 HGIS` |
@@ -39,6 +39,7 @@
 
 ## 最近完成
 
+- T0013 动态投影变换管线（2026-12-24）
 - T0012 CRS 类型与解析（2026-12-24）
 - T0011 PROJ 构建与链接（2026-12-24）
 - T0010 hgis-geom 几何与范围基础（2026-12-24）
@@ -53,7 +54,7 @@
 ## 阶段 Epic 概览
 
 - **E00 工程与协作底座**：7/7
-- **E01 几何与坐标**：3/6
+- **E01 几何与坐标**：4/6
 - **E02 数据层 MVP**：0/9
 - **E03 渲染底座**：0/8
 - **E04 引擎与桥接**：0/4
