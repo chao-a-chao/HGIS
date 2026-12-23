@@ -5,10 +5,17 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+default = []
+# PROJ 静态链接（T0011）：启用后可从源码构建 PROJ 9.x 并提供 CRS 解析/坐标变换/网格下载。
+proj = ["dep:proj-sys", "dep:ureq"]
+
 [dependencies]
 hgis-core.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+proj-sys = { version = "0.28", features = ["bundled_proj"], optional = true }
+ureq = { version = "2", optional = true }
 
 [dev-dependencies]
 serde_json.workspace = true

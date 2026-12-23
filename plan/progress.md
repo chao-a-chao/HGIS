@@ -1,14 +1,14 @@
 # HGIS 进度看板
 
 > 本文件由 `ruby plan/tools/plan.rb board` 从 `plan/backlog.yaml` 生成，请勿手工编辑。
-> 最近生成：2026-12-24 00:05（Asia/Shanghai）
+> 最近生成：2026-12-24 00:09（Asia/Shanghai）
 
 ## 总进度
 
 | 指标 | 数值 |
 | --- | --- |
 | 任务总数 | 193 |
-| 已完成 | 8（4.1%） |
+| 已完成 | 9（4.7%） |
 | 进行中 | 0 |
 | 待验收 | 0 |
 | 阻塞 | 0 |
@@ -18,7 +18,7 @@
 
 | 阶段 | 名称 | 总数 | 完成 | 进行中 | 阻塞 | 待验收 | 完成率 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P0 | 底座打通 | 43 | 8 | 0 | 0 | 0 | 18.6% |
+| P0 | 底座打通 | 43 | 9 | 0 | 0 | 0 | 20.9% |
 | P1 | 制图 MVP | 57 | 0 | 0 | 0 | 0 | 0.0% |
 | P2 | 编辑 + 核心地理处理 | 45 | 0 | 0 | 0 | 0 | 0.0% |
 | P3 | 扩展模块全量 | 28 | 0 | 0 | 0 | 0 | 0.0% |
@@ -28,7 +28,7 @@
 
 | ID | 阶段 | 任务 | 大小 | 验证 |
 | --- | --- | --- | --- | --- |
-| T0011 | P0 | PROJ 构建与链接 | L | `cargo test -p hgis-geom --features proj && ./packaging/check_proj.sh` |
+| T0012 | P0 | CRS 类型与解析 | M | `cargo test -p hgis-geom crs` |
 | T0014 | P0 | 测地量算 | M | `cargo test -p hgis-geom geodesic` |
 | T0020 | P0 | GeoArrow 要素模型与 FeatureCollection | L | `cargo test -p hgis-data model` |
 | T0026 | P0 | GDAL 兼容层打包与 FileGDB 读取 | L | `./packaging/check_gdal.sh && cargo test -p hgis-data --features gdal fgdb` |
@@ -39,6 +39,7 @@
 
 ## 最近完成
 
+- T0011 PROJ 构建与链接（2026-12-24）
 - T0010 hgis-geom 几何与范围基础（2026-12-24）
 - T0007 打包脚本 v0（2026-12-23）
 - T0006 测试与基准框架（2026-12-24）
@@ -51,7 +52,7 @@
 ## 阶段 Epic 概览
 
 - **E00 工程与协作底座**：7/7
-- **E01 几何与坐标**：1/6
+- **E01 几何与坐标**：2/6
 - **E02 数据层 MVP**：0/9
 - **E03 渲染底座**：0/8
 - **E04 引擎与桥接**：0/4

@@ -11,6 +11,8 @@ pub mod error;
 pub mod extent;
 pub mod geoarrow;
 pub mod geometry;
+#[cfg(feature = "proj")]
+pub mod proj;
 pub mod units;
 
 pub use coord::Coord;

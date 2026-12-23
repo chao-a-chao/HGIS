@@ -13,6 +13,8 @@ pub enum GeomError {
     InvalidGeometry(String),
     #[error("单位换算无效: {0}")]
     InvalidUnit(String),
+    #[error("PROJ 错误: {0}")]
+    Proj(String),
 }
 
 impl From<GeomError> for HgisError {

@@ -40,6 +40,14 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/$APP_NAME"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
+# T0011：暂存 PROJ 数据（proj.db）到应用包，运行时由 ProjPaths::bundled_data_dir 发现
+if [ "$CONFIG" = "release" ]; then
+  cargo build -p hgis-geom --features proj --release
+else
+  cargo build -p hgis-geom --features proj
+fi
+./packaging/stage_proj.sh "$APP/Contents/Resources/proj" "$CONFIG"
+
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@BUILD@/$BUILD/g" packaging/Info.plist > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 

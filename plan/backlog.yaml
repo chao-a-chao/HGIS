@@ -175,6 +175,15 @@ epics:
         deliverable: proj-sys 静态链接、proj.db 与 proj-data 打包策略、运行时缓存目录、网格按需下载
         acceptance: 离线可完成 EPSG 解析与投影变换；网格路径可配置；打包后不依赖系统 PROJ
         verify: cargo test -p hgis-geom --features proj && ./packaging/check_proj.sh
+        status: done
+        note: >-
+          hgis-geom 增加 feature proj：proj-sys 0.28 bundled_proj 静态构建 PROJ 9.9.0（libproj.a 103M，无系统 libproj 依赖）；
+          proj 模块提供 ProjPaths（HGIS_PROJ_DATA/HGIS_PROJ_DB/HGIS_PROJ_CACHE/HGIS_PROJ_GRID_URL 可配置，默认缓存 ~/Library/Caches/app.hgis.HGIS/proj，
+          自动发现打包资源 Contents/Resources/proj 与 target 下 proj-sys 输出）、ProjContext（proj.db 定位/版本/解析 EPSG/WKT/PROJ）、
+          Transform（规范化轴顺序、单点/批量正变换、错误码转可读错误）、GridCache（网格名校验、缓存优先、ureq 按需下载 + 原子落盘 + 大小上限）；
+          packaging/stage_proj.sh 暂存 proj.db 到 app Resources/proj，build_app.sh 自动调用，check_proj.sh 验证静态链接/无 libproj 动态依赖/proj.db；
+          proj 特性 25 单测 + 5 集成测试通过（离线 EPSG:4326→3857/32650 变换与往返、批量 1000 点、本地 HTTP 按需下载与缓存命中）；cargo xtask ci 全绿（含 clippy-proj/test-proj）。
+        done_at: 2026-12-24
       - id: T0012
         title: CRS 类型与解析
         size: M

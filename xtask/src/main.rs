@@ -220,6 +220,40 @@ fn cmd_ci() -> ExitCode {
         failed.push("bench-compile");
     }
 
+    let has_cmake = Command::new("cmake")
+        .arg("--version")
+        .output()
+        .map(|out| out.status.success())
+        .unwrap_or(false);
+    if has_cmake {
+        if !run_step(
+            "clippy-proj",
+            "cargo",
+            &[
+                "clippy",
+                "-p",
+                "hgis-geom",
+                "--features",
+                "proj",
+                "--all-targets",
+                "--",
+                "-D",
+                "warnings",
+            ],
+        ) {
+            failed.push("clippy-proj");
+        }
+        if !run_step(
+            "test-proj",
+            "cargo",
+            &["test", "-p", "hgis-geom", "--features", "proj"],
+        ) {
+            failed.push("test-proj");
+        }
+    } else {
+        println!("\n==> proj: 未找到 cmake，跳过 PROJ 特性检查（安装 cmake 后自动启用）");
+    }
+
     println!("\n==> layering");
     match layering_check() {
         Ok(msg) => println!("{msg}"),
