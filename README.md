@@ -1,0 +1,56 @@
+# HGIS · macOS 原生 ArcMap 复刻（暂定名）
+
+> 目标：在 macOS（Apple Silicon 优先）上完整复刻 **ArcMap 10.8.2** 的功能面 —— 制图、编辑、地理处理、空间分析扩展、三维、脚本自动化 —— 并且做到原生质感、GPU 渲染、大数据的流畅交互。
+
+## 为什么是现在
+
+- Esri 已于 **2026-03-01 正式退役 ArcGIS Desktop（ArcMap / ArcCatalog / ArcScene / ArcGlobe）**，但大量存量工程、教材、行业流程仍依赖 ArcMap 的工作流与工具语义。
+- 开源侧 **RustGIS**（opengeos，Apache-2.0）验证了「纯 Rust 引擎 + 命令注册表 + 单一可执行文件」这条路的可行性，但它定位是轻量桌面 GIS：egui 界面、没有完整 PROJ、编辑较浅、三维只是轻量展示、没有应用内 Python 窗口。
+- macOS 上一直没有「ArcMap 级」的原生替代品：QGIS 可用但非原生、启动与交互偏重；ArcGIS Pro 只有 Windows。
+
+## 核心结论（TL;DR）
+
+| 维度 | 决策 |
+| --- | --- |
+| 架构 | **Rust 核心引擎（分层 workspace）+ SwiftUI/AppKit 原生外壳 + Metal 渲染**，通过 UniFFI 桥接 |
+| 为什么不是纯 Rust UI | 原生质感、磨砂玻璃、输入法/触控板/系统集成只有 SwiftUI/AppKit 能做到；Rust 负责全部重计算 |
+| 为什么不是 Tauri/Web | WebGL 渲染千万级要素、内存与印刷级导出都打不过 Metal；且 UI 非原生 |
+| 渲染 | 自研 **wgpu（Metal 后端）场景编译器**：分块 LOD + 屏幕空间简化 + 实例化符号 + SDF 文字 + GPU 栅格拉伸；统一 DisplayList 输出到 Metal / PDF / SVG |
+| 数据 | **GeoArrow 列式内存模型**；原生快路径（SHP/GPKG/GeoJSON/Parquet/GeoTIFF/LAS/瓦片）+ **GDAL 兼容层**覆盖 200+ 格式；**完整 PROJ**（含 CGCS2000、高斯-克吕格、地方坐标系、垂直 CRS） |
+| 编辑 | 命令式事务 + 统一 Undo/Redo + 捕捉/拓扑/COGO/线性参考 + 自研 **分支版本化**（SQLite/PostGIS 多用户） |
+| 地理处理 | 工具定义 DSL + DAG 执行引擎；UI / CLI / ModelBuilder / Python / MCP / AI 共用同一套命令；**嵌入 CPython + arcpy 兼容层** |
+| 路线 | Phase 0 底座 → Phase 1 制图 MVP → Phase 2 编辑+核心 GP → Phase 3 扩展模块全量 → Phase 4 企业级与 1.0 |
+| 诚实边界 | MXD 二进制不做直接读写（提供迁移器）；ArcObjects/.NET Add-in 不兼容；SDE 协议不兼容（用 PostGIS 替代）；FGDB 写入为长期实验项 |
+
+## 文档导航
+
+| 文档 | 内容 |
+| --- | --- |
+| [docs/01-功能梳理.md](docs/01-功能梳理.md) | ArcMap 10.8.2 全功能清单（16 个模块、~1,000+ 工具）、逐项实现方案、难度与优先级、非目标、RustGIS 对照 |
+| [docs/02-技术路线.md](docs/02-技术路线.md) | 总体架构、技术选型与理由、渲染/数据/编辑/GP/FFI 子系统设计、性能工程、里程碑、团队、风险与合规 |
+| [docs/03-开发计划.md](docs/03-开发计划.md) | 执行版计划：193 个任务 / 46 Epic / 5 阶段、依赖与关键路径、单任务协议、定时任务编排、细化流程、阶段门禁 |
+| [plan/backlog.yaml](plan/backlog.yaml) | 机器可读任务清单（唯一事实来源，含 deliverable / acceptance / verify / deps / status） |
+| [plan/progress.md](plan/progress.md) | 进度看板（由 `ruby plan/tools/plan.rb board` 生成） |
+| [plan/automation-prompt.md](plan/automation-prompt.md) | 定时任务提示词与细化模式说明 |
+
+## 计划中的代码结构
+
+```
+HGIS/
+├── crates/                     # Rust workspace（严格单向分层，xtask layering check 强制）
+│   ├── hgis-geom/              # L0 坐标、几何、测地、投影（PROJ）
+│   ├── hgis-data/              # L1 数据模型、格式 provider、栅格、索引、SQL
+│   ├── hgis-map/               # L2 图层、符号、标注、布局、瓦片
+│   ├── hgis-analysis/          # L2 矢量/栅格/网络/3D/地统计算法
+│   ├── hgis-render/            # L3 场景编译、LOD、wgpu 渲染器、DisplayList
+│   ├── hgis-gp/                # L4 工具注册表、执行引擎、ModelBuilder
+│   ├── hgis-engine/            # L5 Session、命令、Undo、版本、事件
+│   ├── hgis-ffi/               # UniFFI 导出
+│   ├── hgis-cli/ hgis-mcp/ hgis-python/
+├── apps/HGIS/                  # SwiftUI + AppKit 应用
+├── xtask/  tests/  docs/  packaging/
+```
+
+## 下一步
+
+执行计划已就绪：`plan/backlog.yaml`（193 任务）→ `ruby plan/tools/plan.rb next` 取任务 → 按 `plan/automation-prompt.md` 跑定时任务。首个任务是 **T0001 初始化 Cargo workspace**；每个阶段结束有验收门禁（见 `docs/03-开发计划.md` 第 8 节）。

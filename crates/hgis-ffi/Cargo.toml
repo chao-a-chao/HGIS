@@ -1,0 +1,17 @@
+[package]
+name = "hgis-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[dependencies]
+hgis-core.workspace = true
+hgis-geom.workspace = true
+hgis-data.workspace = true
+hgis-map.workspace = true
+hgis-render.workspace = true
+hgis-engine.workspace = true

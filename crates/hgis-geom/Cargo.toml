@@ -1,0 +1,9 @@
+[package]
+name = "hgis-geom"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hgis-core.workspace = true

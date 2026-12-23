@@ -1,0 +1,19 @@
+[package]
+name = "hgis-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "hgis-cli"
+path = "src/main.rs"
+
+[dependencies]
+hgis-core.workspace = true
+hgis-geom.workspace = true
+hgis-data.workspace = true
+hgis-map.workspace = true
+hgis-analysis.workspace = true
+hgis-gp.workspace = true
+hgis-engine.workspace = true

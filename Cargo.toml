@@ -1,0 +1,43 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/hgis-core",
+    "crates/hgis-geom",
+    "crates/hgis-data",
+    "crates/hgis-map",
+    "crates/hgis-analysis",
+    "crates/hgis-render",
+    "crates/hgis-gp",
+    "crates/hgis-engine",
+    "crates/hgis-ffi",
+    "crates/hgis-cli",
+    "crates/hgis-mcp",
+    "crates/hgis-python",
+    "xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+hgis-core = { path = "crates/hgis-core" }
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+hgis-geom = { path = "crates/hgis-geom" }
+hgis-data = { path = "crates/hgis-data" }
+hgis-map = { path = "crates/hgis-map" }
+hgis-analysis = { path = "crates/hgis-analysis" }
+hgis-render = { path = "crates/hgis-render" }
+hgis-gp = { path = "crates/hgis-gp" }
+hgis-engine = { path = "crates/hgis-engine" }
+
+[profile.dev]
+debug = 1
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

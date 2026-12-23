@@ -1,0 +1,1818 @@
+# HGIS 开发计划 · 机器可读任务清单（唯一事实来源）
+# 状态缺省为 todo；状态流转见 docs/03-开发计划.md
+meta:
+  project: HGIS
+  plan_version: 1
+  updated: "2026-12-23"
+  status_values: [todo, in_progress, blocked, review, done]
+  size_days: { S: 1, M: 3, L: 8 }
+  rules:
+    - 一次定时任务只领取 1 个 S/M 任务，或 1 个 L 任务的第一个可验收切片
+    - 只领取 refine=false 且 deps 全部 done 的任务，按 phase 顺序、文件顺序取第一个
+    - 完成后必须跑 verify，通过后把 status 改为 done 并在 progress.md 追加记录
+    - 无法完成时 status 改 blocked，写明原因，不静默跳过
+    - P3/P4 任务 refine=true，执行前先拆分为 S/M 子任务
+
+phases:
+  - id: P0
+    name: 底座打通
+    duration: 4-6 周
+    goal: 工程骨架、几何/坐标、数据读取、Metal 渲染底座、应用壳 MVP
+    exit:
+      - 100 万要素平移缩放 ≥ 60fps
+      - 500MB GeoPackage 首屏出图 < 2s
+      - CGCS2000 高斯-克吕格与 WGS84 互转正确
+      - 脏 Shapefile 可读且有 loss notice，不崩溃
+      - .app 可打包、签名占位、离线启动
+  - id: P1
+    name: 制图 MVP
+    duration: 3-4 个月
+    goal: 符号系统、标注、属性表与选择、布局与导出、底图、测量、数据写出
+    exit:
+      - 专题图制作到印刷级 PDF 端到端可完成
+      - 与 ArcMap 同数据渲染对照可接受
+      - 属性表 100 万行滚动/排序流畅
+      - 样式库与符号编辑器可用
+  - id: P2
+    name: 编辑 + 核心地理处理
+    duration: 4-6 个月
+    goal: 编辑全套、拓扑/COGO、ArcToolbox 框架与 150 工具、ModelBuilder、Python 窗口
+    exit:
+      - 数据清洗→建库→分析→出图真实流程可完成
+      - 工具后台执行可取消、不阻塞 UI
+      - Python 脚本可复现流程
+      - 核心工具数值与 ArcMap 对齐
+  - id: P3
+    name: 扩展模块全量
+    duration: 6-8 个月
+    goal: Spatial Analyst、3D/ArcScene/ArcGlobe、Network、地统计、空间统计、LR、Geocoding、影像分析
+    exit:
+      - 各扩展官方教程案例可复现
+      - 数值误差在阈值内
+      - 3D 百万三角形 60fps
+  - id: P4
+    name: 企业级 + 1.0
+    duration: 6-12 个月
+    goal: 分支版本化、PostGIS、归档复制、发布切片、迁移器、插件、长尾扩展、1.0 发布
+    exit:
+      - 20 人并发编辑可用
+      - 1000 万要素场景达标
+      - 崩溃率 < 0.1%/会话
+      - 1.0 签名/公证/更新/文档齐全
+
+epics:
+  - id: E00
+    phase: P0
+    name: 工程与协作底座
+    goal: 建立 Rust workspace、CI、SwiftUI 壳、UniFFI、打包与测试基准
+    spec: 02 文档 7 / 13
+    tasks:
+      - id: T0001
+        title: 初始化 Cargo workspace 与分层 crate 骨架
+        size: M
+        deps: []
+        deliverable: hgis-core/geom/data/map/analysis/render/gp/engine/ffi/cli/mcp/python 空 crate、Cargo.toml、分层说明
+        acceptance: 所有 crate 可 cargo build；依赖方向符合 L0-L6；无循环依赖
+        verify: cargo build --workspace
+        status: done
+        done_at: "2026-12-23"
+        note: 12 个 crate + xtask 骨架就绪，43 条内部依赖分层校验通过
+      - id: T0002
+        title: xtask CI 与分层检查
+        size: M
+        deps: [T0001]
+        deliverable: xtask 子命令 ci/changed/bench；fmt、clippy、nextest、layering、deny 串成一条命令
+        acceptance: cargo xtask ci 在干净仓库通过；故意加跨层依赖能被 layering 拦截
+        verify: cargo xtask ci
+        status: done
+        done_at: "2026-12-23"
+        note: xtask 实现 ci/layering/changed/bench；nextest 与 deny 未安装时自动回退/跳过
+      - id: T0003
+        title: SwiftUI 应用壳与 xcodebuild CI
+        size: M
+        deps: [T0001]
+        deliverable: apps/HGIS 最小 SwiftUI 工程、菜单栏、空窗口、CI 构建脚本
+        acceptance: xcodebuild 成功；应用可启动并显示窗口
+        verify: ./apps/HGIS/scripts/build.sh && ./apps/HGIS/scripts/test.sh
+        status: done
+        done_at: "2026-12-23"
+        note: SwiftPM 应用壳构建/测试通过；打包 .app 启动并截图确认窗口（侧边栏/空状态/状态栏）；xcodebuild 受本机嵌套沙箱限制改用 swift build
+      - id: T0004
+        title: UniFFI 桥接打通
+        size: M
+        deps: [T0002, T0003]
+        deliverable: hgis-ffi 导出 hello/ping 命令、Swift 绑定生成脚本、async 与错误映射示例
+        acceptance: Swift 调 Rust 异步命令成功；错误能映射为 Swift Error；重新生成绑定可重复
+        verify: cargo xtask gen-bindings && xcodebuild build
+      - id: T0005
+        title: hgis-core 基础设施
+        size: S
+        deps: [T0001]
+        deliverable: 统一错误类型、配置、tracing 日志、取消令牌、内存预算计量器
+        acceptance: 单元测试覆盖错误转换、取消传播、预算超限回调
+        verify: cargo test -p hgis-core
+        status: done
+        done_at: "2026-12-23"
+        note: 错误分类/配置/tracing 日志/取消令牌（父子传播+回调）/内存预算（RAII 许可+超限回调），19 个单测通过
+      - id: T0006
+        title: 测试与基准框架
+        size: S
+        deps: [T0002]
+        deliverable: tests/ 黄金数据目录说明、criterion 基准模板、insta 快照、nextest 配置
+        acceptance: 示例基准与快照测试可运行；CI 可产出基准结果文件
+        verify: cargo bench --no-run && cargo nextest run
+      - id: T0007
+        title: 打包脚本 v0
+        size: M
+        deps: [T0003]
+        deliverable: packaging 脚本产出 HGIS.app 与 DMG；Info.plist、文件关联、签名/公证占位
+        acceptance: 离线机器可启动打包产物；版本号写入正确
+        verify: ./packaging/build_app.sh
+        status: done
+        done_at: "2026-12-23"
+        note: build_app.sh 产出 HGIS.app + zip + DMG（HGIS-0.1.0-Mac-Computer.*），ad-hoc 签名与公证占位，Info.plist 含 .hgisproj 文件关联
+
+  - id: E01
+    phase: P0
+    name: 几何与坐标
+    goal: 几何基础、PROJ 完整 CRS、动态投影、测地量算与测试集
+    spec: 02 文档 5.2 / 01 文档 M13
+    tasks:
+      - id: T0010
+        title: hgis-geom 几何与范围基础
+        size: M
+        deps: [T0005]
+        deliverable: Point/LineString/Polygon/Multi* 包装、Extent、单位换算、GeoArrow 互转占位
+        acceptance: 构造/序列化/包围盒/空几何测试通过
+        verify: cargo test -p hgis-geom
+      - id: T0011
+        title: PROJ 构建与链接
+        size: L
+        deps: [T0005]
+        deliverable: proj-sys 静态链接、proj.db 与 proj-data 打包策略、运行时缓存目录、网格按需下载
+        acceptance: 离线可完成 EPSG 解析与投影变换；网格路径可配置；打包后不依赖系统 PROJ
+        verify: cargo test -p hgis-geom --features proj && ./packaging/check_proj.sh
+      - id: T0012
+        title: CRS 类型与解析
+        size: M
+        deps: [T0011]
+        deliverable: Crs 枚举/结构、EPSG、WKT、ESRI WKT、自定义、垂直 CRS、.prj 解析
+        acceptance: 常见 EPSG 与 ESRI WKT 样例解析正确；无效输入报可读错误
+        verify: cargo test -p hgis-geom crs
+      - id: T0013
+        title: 动态投影变换管线
+        size: M
+        deps: [T0012]
+        deliverable: 变换管线缓存、批量坐标转换、变换警告元数据、线程安全
+        acceptance: 万点批量转换耗时达标；缓存命中；警告可透传到 UI
+        verify: cargo test -p hgis-geom transform
+      - id: T0014
+        title: 测地量算
+        size: M
+        deps: [T0010]
+        deliverable: 椭球距离/面积/方位/长度；WGS84 与 CGCS2000 椭球；与 GeographicLib 对照测试
+        acceptance: 对照误差 < 1mm（距离）/ < 1e-6 相对（面积）
+        verify: cargo test -p hgis-geom geodesic
+      - id: T0015
+        title: 中国坐标系测试集与校验
+        size: M
+        deps: [T0013]
+        deliverable: CGCS2000 3°/6° 带、带号/中央经线、1954/1980、地方坐标样例与断言
+        acceptance: 全部样例通过；带号自动识别正确；文档记录口径
+        verify: cargo test -p hgis-geom --test china_crs
+
+  - id: E02
+    phase: P0
+    name: 数据层 MVP
+    goal: GeoArrow 模型、Provider 抽象、核心格式读写、属性分页、空间索引、GDAL 兼容层
+    spec: 02 文档 5.2 / 01 文档 M03
+    tasks:
+      - id: T0020
+        title: GeoArrow 要素模型与 FeatureCollection
+        size: L
+        deps: [T0010]
+        deliverable: 几何数组、属性列、行视图、Schema、选择/过滤位图、零拷贝切片
+        acceptance: 构造/追加/切片/序列化测试；百万要素内存占用符合预算
+        verify: cargo test -p hgis-data model
+      - id: T0021
+        title: DataProvider 抽象与扫描接口
+        size: M
+        deps: [T0020]
+        deliverable: trait 定义、ScanFilter（bbox/属性/字段裁剪/limit）、异步流、取消、进度
+        acceptance: 用内存 provider 验证过滤下推与取消响应
+        verify: cargo test -p hgis-data provider
+      - id: T0022
+        title: Shapefile 读取
+        size: L
+        deps: [T0021]
+        deliverable: .shp/.dbf/.shx/.prj/.cpg 解析；GBK/UTF-8 探测；Z/M；脏数据容错；loss notice
+        acceptance: 黄金脏数据集全部可读；属性/几何/编码与参考结果一致；不崩溃
+        verify: cargo test -p hgis-data shp
+      - id: T0023
+        title: GeoPackage 读取
+        size: L
+        deps: [T0021]
+        deliverable: rusqlite 打开、多图层枚举、R-tree 查询、分页扫描、WAL 只读
+        acceptance: 500MB 样例首屏元数据 < 200ms；按 bbox 查询走索引
+        verify: cargo test -p hgis-data gpkg
+      - id: T0024
+        title: GeoJSON 与 CSV 流式读取
+        size: M
+        deps: [T0021]
+        deliverable: simd-json 流式、NDJSON、CSV 类型推断（前导零保持文本）、BOM/编码
+        acceptance: 大文件流式读取内存平稳；类型推断样例通过
+        verify: cargo test -p hgis-data geojson csv
+      - id: T0025
+        title: GeoTIFF 读取与概览金字塔
+        size: L
+        deps: [T0021]
+        deliverable: 瓦片读取、地理变换、NoData、波段、概览生成与缓存、COG Range 占位
+        acceptance: 大图按视口只读所需瓦片；概览命中；nodata 正确
+        verify: cargo test -p hgis-data raster
+      - id: T0026
+        title: GDAL 兼容层打包与 FileGDB 读取
+        size: L
+        deps: [T0007]
+        deliverable: GDAL 静态/xcframework 构建脚本、gdal crate 接入、OpenFileGDB 读取验证
+        acceptance: 打包后可读 FileGDB 与 GeoTIFF；不依赖系统 GDAL
+        verify: ./packaging/check_gdal.sh && cargo test -p hgis-data --features gdal fgdb
+      - id: T0027
+        title: 属性表分页与排序下推
+        size: M
+        deps: [T0020]
+        deliverable: 分页 API、列裁剪、排序/筛选下推、总行数、行定位
+        acceptance: 100 万行分页首屏 < 100ms；排序 < 1s
+        verify: cargo test -p hgis-data table
+      - id: T0028
+        title: 空间索引与磁盘缓存
+        size: M
+        deps: [T0020]
+        deliverable: 内存 R-tree、批量构建、bbox 查询、.hgisindex 磁盘缓存与指纹失效
+        acceptance: 百万要素构建 < 3s；查询微秒级；缓存可复用
+        verify: cargo test -p hgis-data index
+
+  - id: E03
+    phase: P0
+    name: 渲染底座
+    goal: wgpu/Metal 画布、相机、点线面绘制、LOD 瓦片、栅格、文字 SDF、调度
+    spec: 02 文档 5.1
+    tasks:
+      - id: T0030
+        title: wgpu 初始化与 NSView/CAMetalLayer 嵌入
+        size: L
+        deps: [T0004]
+        deliverable: 设备/队列/表面配置、窗口尺寸与 DPI 变化、清屏、首帧呈现
+        acceptance: Retina 下清晰；窗口缩放无崩溃；帧率统计可用
+        verify: xcodebuild build && 手工运行 HGIS
+      - id: T0031
+        title: 相机与坐标变换
+        size: M
+        deps: [T0030, T0013]
+        deliverable: 平移/缩放/旋转、屏幕↔地图坐标、origin rebasing、视口范围、比例尺换算
+        acceptance: 大坐标（高斯-克吕格）无抖动；往返转换误差 < 1e-6 像素
+        verify: cargo test -p hgis-render camera
+      - id: T0032
+        title: 点/线/面基础绘制
+        size: L
+        deps: [T0030]
+        deliverable: 实例化点、GPU 线扩展（join/cap/虚线参数占位）、earcut 面带洞、解析 AA
+        acceptance: 100 万点 60fps；线宽/连接正确；面带洞渲染正确
+        verify: cargo bench -p hgis-render primitives
+      - id: T0033
+        title: 场景编译 v0
+        size: M
+        deps: [T0032, T0020]
+        deliverable: 图层→符号→绘制批次；最小符号模型（纯色/线宽/点大小）；可见性/范围过滤
+        acceptance: 多图层叠加顺序正确；批次合并减少 draw call
+        verify: cargo test -p hgis-render scene
+      - id: T0034
+        title: LOD 四叉树几何瓦片
+        size: L
+        deps: [T0033]
+        deliverable: 瓦片划分、裁剪、简化、后台构建、父子 LOD 回退、LRU 与磁盘缓存
+        acceptance: 百万要素平移缩放 ≥ 60fps；瓦片构建不阻塞渲染线程
+        verify: cargo bench -p hgis-render lod
+      - id: T0035
+        title: 栅格渲染
+        size: L
+        deps: [T0030, T0025]
+        deliverable: 纹理上传、mipmap、拉伸 LUT、波段组合占位、按需瓦片加载
+        acceptance: 10000×10000 栅格流畅平移缩放；拉伸切换无卡顿
+        verify: cargo bench -p hgis-render raster
+      - id: T0036
+        title: 文字 SDF 图集
+        size: L
+        deps: [T0030]
+        deliverable: cosmic-text shaping、swash 栅格化、SDF 生成、字形图集、缓存、中英文混排
+        acceptance: 中英文标注清晰；旋转/缩放无锯齿；图集不爆
+        verify: cargo test -p hgis-render text
+      - id: T0037
+        title: 渲染调度与性能 HUD
+        size: M
+        deps: [T0034, T0035]
+        deliverable: 脏标记、按需渲染、帧预算、后台预取、帧率/批次/显存 HUD
+        acceptance: 空闲不耗电；手势期间稳定 60fps；HUD 数据与 Instruments 一致
+        verify: 手工运行 HGIS + Instruments
+
+  - id: E04
+    phase: P0
+    name: 引擎与桥接
+    goal: Session/Project、命令总线、Undo、Swift 状态投影
+    spec: 02 文档 5.5 / 5.6
+    tasks:
+      - id: T0040
+        title: Session/Project 模型与事件
+        size: M
+        deps: [T0005]
+        deliverable: 工程状态、图层集合、选择状态、增量 EngineEvent、状态快照
+        acceptance: 事件顺序可重放；快照与事件一致
+        verify: cargo test -p hgis-engine session
+      - id: T0041
+        title: 命令注册表与命令总线
+        size: M
+        deps: [T0040]
+        deliverable: CommandId、参数 schema、execute、事件流、权限/确认标记
+        acceptance: 注册/调用/未知命令错误；同步与异步命令均可
+        verify: cargo test -p hgis-engine command
+      - id: T0042
+        title: Undo/Redo 事务框架
+        size: M
+        deps: [T0041]
+        deliverable: 事务边界、逆操作、历史栈、合并、事件通知
+        acceptance: 嵌套事务回滚正确；撤销后状态快照一致
+        verify: cargo test -p hgis-engine undo
+      - id: T0043
+        title: Swift Bridge 与状态 Store
+        size: M
+        deps: [T0004, T0041]
+        deliverable: Swift 类型封装、事件投影、Observable 状态、命令调用辅助
+        acceptance: 图层增删事件能驱动 UI 更新；无重复状态
+        verify: xcodebuild test
+
+  - id: E05
+    phase: P0
+    name: 应用壳 MVP
+    goal: 主窗口、TOC、地图交互、文件打开、命令面板
+    spec: 02 文档 5.6 / 01 文档 M01
+    tasks:
+      - id: T0050
+        title: 主窗口与停靠系统
+        size: M
+        deps: [T0003]
+        deliverable: 磨砂侧栏、工具栏、菜单栏、多窗口、全屏、深浅色
+        acceptance: 侧栏/面板可拖拽停靠；外观符合 Apple HIG
+        verify: xcodebuild test + 手工验收
+      - id: T0051
+        title: 内容列表 TOC
+        size: M
+        deps: [T0043]
+        deliverable: 图层列表、可见性、拖拽排序、选择、符号缩略、右键菜单、组占位
+        acceptance: 千级图层不卡；顺序与渲染一致
+        verify: xcodebuild test
+      - id: T0052
+        title: 地图视图交互与状态栏
+        size: M
+        deps: [T0031, T0043]
+        deliverable: 平移/缩放/旋转、触控板手势、快捷键、坐标/比例尺/CRS/帧率状态栏
+        acceptance: 手势跟手；ProMotion 下流畅；坐标显示随光标更新
+        verify: 手工验收
+      - id: T0053
+        title: 打开文件、拖放、最近打开与文件关联
+        size: M
+        deps: [T0043]
+        deliverable: 打开面板、拖放加图层、最近列表、.hgisproj 关联、错误提示
+        acceptance: SHP/GPKG/GeoJSON/GeoTIFF 可打开并显示；不支持格式给可读错误
+        verify: xcodebuild test + 手工验收
+      - id: T0054
+        title: 命令面板
+        size: M
+        deps: [T0041]
+        deliverable: Cmd+K 唤起、命令搜索、最近使用、快捷键展示
+        acceptance: 能搜索并执行已注册命令；无结果有提示
+        verify: 手工验收
+
+  - id: E06
+    phase: P0
+    name: 验证与基准
+    goal: 性能基准、脏数据回归、ArcMap 对照、Phase 0 验收
+    spec: 02 文档 6 / 13
+    tasks:
+      - id: T0060
+        title: 百万要素基准场景
+        size: M
+        deps: [T0034, T0037]
+        deliverable: 合成 100 万点/面数据集生成器、帧率/内存报告脚本
+        acceptance: 平移缩放 ≥ 60fps；报告可复现
+        verify: cargo xtask bench p0
+      - id: T0061
+        title: 500MB GeoPackage 打开基准
+        size: M
+        deps: [T0023, T0033]
+        deliverable: 基准脚本与报告（打开、首屏、属性分页）
+        acceptance: 首屏 < 2s；无 UI 阻塞
+        verify: cargo xtask bench gpkg
+      - id: T0062
+        title: 脏数据回归集
+        size: M
+        deps: [T0022]
+        deliverable: GBK 字段、Z/M、自相交、空几何、断线样例与断言
+        acceptance: 全部可读并产生预期 loss notice
+        verify: cargo test -p hgis-data dirty
+      - id: T0063
+        title: ArcMap 渲染对照与 Phase 0 验收报告
+        size: M
+        deps: [T0033, T0060, T0061, T0062]
+        deliverable: 同数据渲染对照截图/指标、验收报告、遗留问题清单
+        acceptance: 对照结论明确；门禁项全部通过
+        verify: 人工验收
+
+  - id: E10
+    phase: P1
+    name: 工程与地图文档
+    goal: .hgisproj 格式、图层模型、图层属性、定义查询、连接、数据源修复
+    spec: 01 文档 M02 / 02 文档 5.2
+    tasks:
+      - id: T1001
+        title: .hgisproj 工程格式
+        size: L
+        deps: [T0040]
+        deliverable: SQLite schema（图层/符号/布局/书签/数据源）、附件 zip、增量保存、原子写、版本号
+        acceptance: 保存/重开往返一致；崩溃后可从 WAL 恢复
+        verify: cargo test -p hgis-engine project
+      - id: T1002
+        title: 工程打开/保存/模板/恢复
+        size: M
+        deps: [T1001]
+        deliverable: 新建、打开、另存、模板、自动保存、崩溃恢复、最近打开
+        acceptance: 模板可复用；恢复不丢图层与布局
+        verify: xcodebuild test
+      - id: T1003
+        title: 图层模型扩展
+        size: M
+        deps: [T0033]
+        deliverable: 组图层、底图图层、可见比例范围、锁定、图层顺序、选择显示模式
+        acceptance: 组图层显隐/排序正确；比例范围切换无闪烁
+        verify: cargo test -p hgis-map layers
+      - id: T1004
+        title: 图层属性面板
+        size: M
+        deps: [T0050]
+        deliverable: 常规/源/范围/显示/字段别名/选择分页
+        acceptance: 修改即时生效并进入 Undo
+        verify: 手工验收
+      - id: T1005
+        title: 定义查询与 where 解析器
+        size: L
+        deps: [T0041]
+        deliverable: ArcMap 风格表达式解析（引号字段、LIKE/IN/BETWEEN/IS NULL/函数）、过滤执行、错误定位
+        acceptance: 50 条表达式样例通过；语法错误给出行列号
+        verify: cargo test -p hgis-data where_clause
+      - id: T1006
+        title: 连接与汇总
+        size: M
+        deps: [T0027]
+        deliverable: 属性连接、一对多、汇总、字段别名、连接状态显示
+        acceptance: 10 万行连接 < 1s；连接可移除并恢复
+        verify: cargo test -p hgis-data join
+      - id: T1007
+        title: 数据源修复
+        size: M
+        deps: [T1002]
+        deliverable: 路径修复、批量重绑、相对路径、丢失数据源提示
+        acceptance: 移动工程目录后可一键修复
+        verify: 手工验收 + 集成测试
+
+  - id: E11
+    phase: P1
+    name: 符号系统
+    goal: 符号模型、各类符号系统、颜色、样式库、符号编辑器
+    spec: 01 文档 M05 / 02 文档 5.1
+    tasks:
+      - id: T1010
+        title: 符号模型与单一符号
+        size: M
+        deps: [T0033]
+        deliverable: 符号 spec 序列化、点/线/面单一符号、默认样式
+        acceptance: 符号可保存/读取；渲染与 spec 一致
+        verify: cargo test -p hgis-map symbol
+      - id: T1011
+        title: 类别符号
+        size: M
+        deps: [T1010]
+        deliverable: 唯一值、多字段唯一值、与样式匹配、其它值、值列表刷新
+        acceptance: 10 万唯一值不卡；颜色分配稳定
+        verify: cargo test -p hgis-map categories
+      - id: T1012
+        title: 分级算法库
+        size: M
+        deps: [T0027]
+        deliverable: 自然断点（Jenks）、分位数、等间隔、标准差、几何间隔、手动断点、样本加速
+        acceptance: 与参考实现结果一致；百万值 < 500ms
+        verify: cargo test -p hgis-map classification
+      - id: T1013
+        title: 分级色彩/分级符号/比例符号
+        size: M
+        deps: [T1012]
+        deliverable: 三种数量符号、断点编辑、图例文案、缺失值处理
+        acceptance: 渲染与图例一致；边界值归属正确
+        verify: cargo test -p hgis-map graduated
+      - id: T1014
+        title: 点密度符号
+        size: M
+        deps: [T1012]
+        deliverable: 密度值、点大小、确定性随机分布、裁剪到面
+        acceptance: 同数据重绘稳定；密度可读
+        verify: cargo test -p hgis-map dotdensity
+      - id: T1015
+        title: 规则符号
+        size: M
+        deps: [T1005]
+        deliverable: 规则表达式、优先级、比例尺条件、默认规则、规则列表 UI 数据
+        acceptance: 规则求值与顺序正确；表达式编译缓存
+        verify: cargo test -p hgis-map rules
+      - id: T1016
+        title: 栅格符号
+        size: M
+        deps: [T0035]
+        deliverable: 拉伸（线性/均衡/最小最大/标准差/百分比截断）、分类、唯一值、RGB、色带、NoData
+        acceptance: 切换拉伸方式实时生效；色带 LUT 正确
+        verify: cargo test -p hgis-render raster_symbol
+      - id: T1017
+        title: 符号属性与效果
+        size: L
+        deps: [T1010]
+        deliverable: 晕圈、阴影、发光、虚线、图案、图片标记、旋转/偏移/透明度、线端点/连接
+        acceptance: 各效果在 GPU 上可用；性能预算内
+        verify: cargo bench -p hgis-render symbol_effects
+      - id: T1018
+        title: 图表符号
+        size: L
+        deps: [T1010]
+        deliverable: 饼图、条形图、堆叠图；大小/角度映射；离屏图集
+        acceptance: 千要素图表符号 30fps 以上
+        verify: cargo bench -p hgis-render charts
+      - id: T1019
+        title: 颜色系统与色带编辑器
+        size: M
+        deps: [T1010]
+        deliverable: RGB/CMYK/HSV/Lab 转换、色带（渐变/离散）、颜色选择器、色盲友好检查
+        acceptance: 颜色转换误差在阈值内；色带可保存
+        verify: cargo test -p hgis-map color
+      - id: T1020
+        title: 样式库
+        size: L
+        deps: [T1010]
+        deliverable: .style/.stylx 读写、样式管理器、收藏、导入/导出、QGIS .qml 基础映射
+        acceptance: 样式往返一致；QGIS 简单样式可导入
+        verify: cargo test -p hgis-map style_library
+      - id: T1021
+        title: 符号系统编辑器 UI
+        size: L
+        deps: [T1011, T1013]
+        deliverable: 类别/数量/分级/规则/栅格/图表分页、符号选择器、预览
+        acceptance: 修改后地图即时更新并可撤销
+        verify: xcodebuild test + 手工验收
+
+  - id: E12
+    phase: P1
+    name: 标注与注记
+    goal: 标注表达式、布局引擎、分类、样式 UI、注记 v1
+    spec: 01 文档 M06
+    tasks:
+      - id: T1030
+        title: 标注表达式与字段解析
+        size: M
+        deps: [T1005]
+        deliverable: 表达式解析（字段、拼接、格式化、Python 风格子集）、默认表达式
+        acceptance: 样例表达式通过；错误可读
+        verify: cargo test -p hgis-map label_expr
+      - id: T1031
+        title: 标注布局引擎
+        size: L
+        deps: [T0036]
+        deliverable: 候选位置、网格冲突检测、优先级、避让、缩放时复用/重排
+        acceptance: 万级标注不卡；无明显重叠；重排 < 100ms
+        verify: cargo bench -p hgis-render labels
+      - id: T1032
+        title: 标注分类与比例尺显示
+        size: M
+        deps: [T1031]
+        deliverable: 多分类、SQL 过滤、优先级、按比例尺显示
+        acceptance: 分类互斥与合并正确
+        verify: cargo test -p hgis-map label_classes
+      - id: T1033
+        title: 标注样式 UI
+        size: M
+        deps: [T1031]
+        deliverable: 字体/大小/颜色/晕圈/位置/方向/偏移/换行/格式
+        acceptance: 修改即时生效并可保存
+        verify: 手工验收
+      - id: T1034
+        title: 注记 v1
+        size: L
+        deps: [T1031]
+        deliverable: 标准注记存储、渲染、标注转注记、注记要素类基础
+        acceptance: 转换后位置与外观一致；可重新打开
+        verify: cargo test -p hgis-map annotation
+
+  - id: E13
+    phase: P1
+    name: 属性表与选择
+    goal: 虚拟化属性表、选择模型、字段统计、表编辑 v0、查找定位
+    spec: 01 文档 M01-05 / M02-05
+    tasks:
+      - id: T1040
+        title: 属性表 UI
+        size: L
+        deps: [T0027]
+        deliverable: 虚拟化表格、列宽/排序/筛选/冻结、查找、行号、选择联动
+        acceptance: 100 万行滚动 60fps；排序 < 1s
+        verify: xcodebuild test + 性能脚本
+      - id: T1041
+        title: 选择模型
+        size: M
+        deps: [T0041]
+        deliverable: 按属性、按图形、按位置（空间索引）、选择模式（新建/添加/移除/交集）
+        acceptance: 百万要素按位置选择 < 1s
+        verify: cargo test -p hgis-engine selection
+      - id: T1042
+        title: 选择集与高亮渲染
+        size: M
+        deps: [T1041]
+        deliverable: 选择集持久化、导出、高亮叠加层、选择计数
+        acceptance: 高亮不随重绘丢失；选择集可保存到工程
+        verify: cargo test -p hgis-render highlight
+      - id: T1043
+        title: 字段统计与汇总
+        size: M
+        deps: [T0027]
+        deliverable: 数值统计、唯一值、空值、日期范围、直方图数据
+        acceptance: 与参考结果一致；后台计算不阻塞
+        verify: cargo test -p hgis-data stats
+      - id: T1044
+        title: 表编辑 v0
+        size: M
+        deps: [T1040]
+        deliverable: 单元格编辑、新增/删除行、撤销、域/类型校验、只读保护
+        acceptance: 编辑进入统一 Undo；非法值拒绝并提示
+        verify: cargo test -p hgis-engine table_edit
+      - id: T1045
+        title: 查找、定位与导出
+        size: M
+        deps: [T1040]
+        deliverable: 查找/替换、定位到要素、缩放至选择、导出 CSV/Excel
+        acceptance: 定位正确；导出编码正确
+        verify: 手工验收 + 单元测试
+
+  - id: E14
+    phase: P1
+    name: 布局与导出
+    goal: 布局模型与视图、图例/比例尺/格网、DisplayList、PDF/位图/SVG、打印、数据驱动页面
+    spec: 01 文档 M07 / 02 文档 5.1
+    tasks:
+      - id: T1050
+        title: 布局模型
+        size: L
+        deps: [T0040]
+        deliverable: 页面、数据框、元素树、z-order、对齐/吸附/标尺/参考线、序列化
+        acceptance: 元素增删改可撤销；保存往返一致
+        verify: cargo test -p hgis-map layout
+      - id: T1051
+        title: 布局视图 UI
+        size: L
+        deps: [T1050]
+        deliverable: 画布、缩放/平移、选择、拖拽、属性检查器、对齐提示、模板
+        acceptance: 操作流畅；元素位置精确到 0.01mm
+        verify: xcodebuild test + 手工验收
+      - id: T1052
+        title: 图例生成器
+        size: L
+        deps: [T1050]
+        deliverable: 从符号系统反推条目、多列、标题、分类标题、显示/隐藏、样式
+        acceptance: 各类符号图例正确；顺序可调
+        verify: cargo test -p hgis-map legend
+      - id: T1053
+        title: 比例尺/指北针/文本/图片/图形元素
+        size: M
+        deps: [T1050]
+        deliverable: 比例尺（多种样式/单位）、指北针、图名、文本框、图片、线/矩形/椭圆/箭头
+        acceptance: 随数据框缩放正确更新
+        verify: cargo test -p hgis-map layout_elements
+      - id: T1054
+        title: 格网与经纬网
+        size: L
+        deps: [T1050]
+        deliverable: 经纬网、方里网、参考格网、刻度、标注、边框、偏移
+        acceptance: 标注不重叠；与数据框投影一致
+        verify: cargo test -p hgis-map grid
+      - id: T1055
+        title: DisplayList 与 PDF 导出
+        size: L
+        deps: [T1051]
+        deliverable: 统一绘制指令、CoreGraphics PDF 后端、矢量路径、字体嵌入、DPI、出血/裁切线占位
+        acceptance: A0 专题图 < 5s；文字可选可搜索；放大不糊
+        verify: 集成测试 + 人工检查 PDF
+      - id: T1056
+        title: PNG/JPG/TIFF 位图导出
+        size: M
+        deps: [T1055]
+        deliverable: 离屏 Metal 渲染、DPI 设置、透明背景、内存控制
+        acceptance: 300DPI A3 导出 < 5s；色彩正确
+        verify: 集成测试
+      - id: T1057
+        title: SVG 导出
+        size: M
+        deps: [T1055]
+        deliverable: 矢量路径、文字、嵌入/引用图片、样式
+        acceptance: 浏览器打开正常；文字不转曲（可选）
+        verify: 集成测试
+      - id: T1058
+        title: 打印
+        size: M
+        deps: [T1055]
+        deliverable: NSPrintOperation、页面设置、多页平铺、打印预览
+        acceptance: 打印与预览一致
+        verify: 手工验收
+      - id: T1059
+        title: 动态文本与数据驱动页面
+        size: L
+        deps: [T1055]
+        deliverable: 占位符（页码/日期/坐标/字段）、索引图层、页面范围、多页导出、导航
+        acceptance: 多页 PDF 每页数据正确
+        verify: 集成测试
+
+  - id: E15
+    phase: P1
+    name: 底图与栅格显示
+    goal: XYZ/WMS/WMTS 瓦片、MVT、栅格重投影、影像分析窗口 v1
+    spec: 01 文档 M05-12 / M16
+    tasks:
+      - id: T1070
+        title: XYZ/TMS 瓦片图层与 WMS/WMTS
+        size: M
+        deps: [T0035]
+        deliverable: 瓦片请求/缓存/离线、WMS/WMTS 能力解析、错误重试
+        acceptance: 底图平滑加载；断网用缓存
+        verify: cargo test -p hgis-data tiles
+      - id: T1071
+        title: 矢量瓦片（MVT）读取与渲染
+        size: L
+        deps: [T0034]
+        deliverable: MVT 解析、图层样式映射、瓦片缓存、与矢量渲染共用管线
+        acceptance: 矢量瓦片地图平移缩放 60fps
+        verify: cargo bench -p hgis-render mvt
+      - id: T1072
+        title: 栅格重投影 warp mesh
+        size: L
+        deps: [T0035, T0013]
+        deliverable: 控制网格生成、GPU 双线性 warp、缓存
+        acceptance: 投影栅格显示位置正确（对照 GDAL warp）
+        verify: cargo test -p hgis-render warp
+      - id: T1073
+        title: 影像分析窗口 v1
+        size: M
+        deps: [T1016]
+        deliverable: 图层列表、拉伸/对比度/透明度、波段组合、卷帘/闪烁
+        acceptance: 调整实时生效
+        verify: 手工验收
+
+  - id: E16
+    phase: P1
+    name: 测量与辅助工具
+    goal: 测量、地理配准、书签/鹰眼、查找 XY/元数据
+    spec: 01 文档 M13 / M01
+    tasks:
+      - id: T1080
+        title: 测量工具
+        size: M
+        deps: [T0014, T0052]
+        deliverable: 距离/面积/周长/方位测量、平面/测地切换、吸附、结果标签
+        acceptance: 与参考值误差达标
+        verify: cargo test -p hgis-engine measure
+      - id: T1081
+        title: 地理配准 v1
+        size: L
+        deps: [T0025]
+        deliverable: 控制点、多项式/TPS、预览、保存变换、残差显示
+        acceptance: 控制点 ≥ 4 可配准并保存
+        verify: 集成测试
+      - id: T1082
+        title: 书签、鹰眼与旋转
+        size: M
+        deps: [T0052]
+        deliverable: 书签管理器、概览窗口、比例尺下拉、地图旋转
+        acceptance: 书签往返一致；鹰眼同步
+        verify: 手工验收
+      - id: T1083
+        title: 查找 XY 与元数据查看
+        size: M
+        deps: [T0052]
+        deliverable: 坐标输入定位、元数据查看器（ISO/FGDC 基础）
+        acceptance: 多种坐标记法可解析
+        verify: 单元测试 + 手工验收
+
+  - id: E17
+    phase: P1
+    name: 数据写出与导入
+    goal: SHP/GPKG/GeoJSON/KML/GPX 写、Excel/DXF/Parquet 读、样式导入
+    spec: 01 文档 M03
+    tasks:
+      - id: T1090
+        title: Shapefile 写出
+        size: M
+        deps: [T0022]
+        deliverable: .shp/.dbf/.shx/.prj/.cpg、编码选择、Z/M、原子替换
+        acceptance: 写出后可被 GDAL 与 ArcMap 读取；中文不乱码
+        verify: cargo test -p hgis-data shp_write
+      - id: T1091
+        title: GeoPackage 写出
+        size: L
+        deps: [T0023]
+        deliverable: 多图层、R-tree、WAL、schema 映射、替换表
+        acceptance: 写出后可被 GDAL 读取；空间索引存在
+        verify: cargo test -p hgis-data gpkg_write
+      - id: T1092
+        title: GeoJSON/CSV 与 KML/GPX 写出
+        size: M
+        deps: [T0024]
+        deliverable: 流式写出、精度控制、KML 样式基础、GPX 轨迹
+        acceptance: 往返一致；大文件内存平稳
+        verify: cargo test -p hgis-data write_formats
+      - id: T1093
+        title: Excel/DXF/GML/Parquet 读取
+        size: M
+        deps: [T0026]
+        deliverable: calamine、dxf crate、quick-xml、arrow/parquet
+        acceptance: 样例全部可读；字段类型正确
+        verify: cargo test -p hgis-data extra_formats
+      - id: T1094
+        title: 图层与样式导入
+        size: L
+        deps: [T1020]
+        deliverable: .lyr/.lyrx 基础、.qml/.qgs 基础映射、导入报告
+        acceptance: 简单样式可还原；不支持项给出报告
+        verify: cargo test -p hgis-map import_style
+
+  - id: E18
+    phase: P1
+    name: 性能打磨与验收
+    goal: 渲染/属性表调优、快照测试、端到端工作流与 Phase 1 验收
+    spec: 02 文档 6 / 8
+    tasks:
+      - id: T1100
+        title: 渲染性能调优
+        size: M
+        deps: [T0037]
+        deliverable: 批处理合并、缓存命中率、标注开销优化、性能报告
+        acceptance: 基准不回归且较 P0 提升
+        verify: cargo xtask bench p1
+      - id: T1101
+        title: 属性表百万行性能
+        size: M
+        deps: [T1040]
+        deliverable: 滚动/排序/筛选性能脚本与优化
+        acceptance: 滚动 60fps、排序 < 1s
+        verify: cargo xtask bench table
+      - id: T1102
+        title: 渲染快照测试体系
+        size: M
+        deps: [T1055]
+        deliverable: 黄金图例/地图/布局渲染快照与容差对比
+        acceptance: CI 可检测渲染回归
+        verify: cargo xtask test snapshots
+      - id: T1103
+        title: 制图端到端流程与 Phase 1 验收
+        size: M
+        deps: [T1055, T1052]
+        deliverable: 专题图制作→布局→PDF 的 E2E 测试与验收报告
+        acceptance: 全流程通过；与 ArcMap 对照结论明确
+        verify: cargo xtask e2e map
+
+  - id: E20
+    phase: P2
+    name: 编辑基础
+    goal: 编辑会话、构造/修改/节点编辑、捕捉、属性编辑、字段计算器、要素模板
+    spec: 01 文档 M08 / 02 文档 5.3
+    tasks:
+      - id: T2001
+        title: 编辑会话与事务
+        size: M
+        deps: [T0042]
+        deliverable: 开始/保存/放弃编辑、脏标记、事务提交、回写目标判定
+        acceptance: 保存原子；放弃恢复原状；事件正确
+        verify: cargo test -p hgis-engine edit_session
+      - id: T2002
+        title: 要素创建工具
+        size: L
+        deps: [T2001]
+        deliverable: 点/线/面构造、手绘、追踪、自动完成面、矩形/圆/椭圆、交互状态机
+        acceptance: 各工具可创建合法几何并进入 Undo
+        verify: cargo test -p hgis-engine create_tools
+      - id: T2003
+        title: 修改工具
+        size: M
+        deps: [T2002]
+        deliverable: 移动/旋转/缩放/镜像/偏移/复制/粘贴/阵列
+        acceptance: 变换精度达标；支持多选
+        verify: cargo test -p hgis-engine modify_tools
+      - id: T2004
+        title: 节点编辑与几何修改
+        size: L
+        deps: [T2003]
+        deliverable: 节点增删移、打断/延伸/修剪/分割/合并/整形/重塑/替换几何、共享边基础
+        acceptance: 病态几何不崩溃；修改后拓扑校验触发
+        verify: cargo test -p hgis-engine geometry_edit
+      - id: T2005
+        title: 捕捉引擎
+        size: L
+        deps: [T2001]
+        deliverable: 端点/顶点/边/交点/中点/切线/垂直/延伸/栅格/拓扑、容差、捕捉代理、高亮
+        acceptance: 万级要素捕捉 < 16ms；类型可开关
+        verify: cargo bench -p hgis-engine snapping
+      - id: T2006
+        title: 属性编辑
+        size: M
+        deps: [T2001, T1006]
+        deliverable: 批量属性、属性传递、域/子类型校验、默认值、必填
+        acceptance: 非法值拒绝并高亮
+        verify: cargo test -p hgis-engine attribute_edit
+      - id: T2007
+        title: 字段计算器与计算几何
+        size: L
+        deps: [T2006, T0014]
+        deliverable: 表达式沙箱、Python 子集、常用函数、计算几何/XYZ（平面/测地）
+        acceptance: 样例脚本结果与 ArcMap 一致；沙箱不可访问文件系统
+        verify: cargo test -p hgis-engine field_calc
+      - id: T2008
+        title: 要素模板与创建要素窗格
+        size: M
+        deps: [T2002]
+        deliverable: 模板模型、默认属性、快捷输入、模板切换
+        acceptance: 模板创建要素属性正确
+        verify: 手工验收 + 单元测试
+
+  - id: E21
+    phase: P2
+    name: 高级编辑
+    goal: 拓扑、COGO、注记/线性参考编辑、大编辑撤销性能
+    spec: 01 文档 M08 / M04
+    tasks:
+      - id: T2010
+        title: 拓扑规则引擎（核心 8 条）
+        size: L
+        deps: [T2004]
+        deliverable: 规则集、空间索引候选对、GEOS 谓词、错误表、容差
+        acceptance: 规则样例全部检出；10 万要素 < 5s
+        verify: cargo test -p hgis-analysis topology
+      - id: T2011
+        title: 拓扑工具与修复
+        size: L
+        deps: [T2010]
+        deliverable: 错误导航、修复建议、共享边编辑、地图拓扑、增量校验
+        acceptance: 修复后规则通过；编辑提交触发校验
+        verify: cargo test -p hgis-engine topology_edit
+      - id: T2012
+        title: COGO
+        size: L
+        deps: [T2002, T0014]
+        deliverable: 方位/距离构造、曲线、面积分解、COGO 字段
+        acceptance: 构造几何闭合误差 < 1e-6
+        verify: cargo test -p hgis-geom cogo
+      - id: T2013
+        title: 注记编辑与线性参考编辑
+        size: M
+        deps: [T1034]
+        deliverable: 注记文本/符号/位置编辑；路线与事件编辑基础
+        acceptance: 编辑进入 Undo；注记跟随要素
+        verify: cargo test -p hgis-engine annotation_edit
+      - id: T2014
+        title: 大编辑撤销与性能
+        size: M
+        deps: [T2001, T0042]
+        deliverable: 增量存储、批量操作合并、撤销内存上限
+        acceptance: 10 万要素批量修改撤销 < 1s；内存不爆
+        verify: cargo bench -p hgis-engine undo_large
+
+  - id: E22
+    phase: P2
+    name: 地理处理框架
+    goal: ToolDef、参数/环境、执行引擎、结果/批处理、工具箱 UI
+    spec: 02 文档 5.4
+    tasks:
+      - id: T2020
+        title: ToolDef DSL 与工具注册表
+        size: L
+        deps: [T0041]
+        deliverable: 声明式工具定义、分类、参数、输出、环境、验证器、执行器注册
+        acceptance: 示例工具可被 UI/CLI 发现并调用
+        verify: cargo test -p hgis-gp registry
+      - id: T2021
+        title: 参数系统
+        size: L
+        deps: [T2020]
+        deliverable: ParamValue 类型全集、表单描述、联动、校验、序列化
+        acceptance: 20 种参数类型样例通过；非法值错误可读
+        verify: cargo test -p hgis-gp params
+      - id: T2022
+        title: 环境系统
+        size: M
+        deps: [T2021]
+        deliverable: 输出 CRS/范围/像元/容差/并行因子/临时空间/压缩、继承
+        acceptance: 工具按环境生效；可覆盖
+        verify: cargo test -p hgis-gp environment
+      - id: T2023
+        title: 执行引擎
+        size: L
+        deps: [T2020]
+        deliverable: 任务、进度、取消、日志、内存预算、溢出磁盘、临时清理、panic 捕获
+        acceptance: 取消 < 200ms；内存超限降级不崩溃
+        verify: cargo test -p hgis-gp executor
+      - id: T2024
+        title: 结果历史与批处理
+        size: M
+        deps: [T2023]
+        deliverable: Result 记录、消息分级、重跑、复制 Python、批处理队列
+        acceptance: 批处理失败可继续；结果可追溯
+        verify: cargo test -p hgis-gp results
+      - id: T2025
+        title: 工具箱 UI 与工具帮助
+        size: L
+        deps: [T2021]
+        deliverable: 树/搜索/收藏、自动表单、运行面板、帮助与示例生成
+        acceptance: 无代码改动即可新增工具并显示表单
+        verify: xcodebuild test + 手工验收
+
+  - id: E23
+    phase: P2
+    name: 工具箱 · Analysis
+    goal: 叠加/邻近/统计/提取/模式 与 Pairwise 系列，数值与 ArcMap 对齐
+    spec: 01 文档 10.2
+    tasks:
+      - id: T2030
+        title: 叠加与邻近工具
+        size: L
+        deps: [T2023]
+        deliverable: Buffer/Clip/Intersect/Union/Erase/Identity/Symmetrical Difference
+        acceptance: 带洞/多部件/空几何样例正确；10 万面缓冲区 < 5s
+        verify: cargo test -p hgis-analysis overlay
+      - id: T2031
+        title: 连接与统计工具
+        size: L
+        deps: [T2030]
+        deliverable: Spatial Join、Near、Generate Near Table、Dissolve、Summary Statistics、Frequency、Tabulate Area
+        acceptance: 字段映射与统计规则正确
+        verify: cargo test -p hgis-analysis join_stats
+      - id: T2032
+        title: 提取、模式与 Pairwise 系列
+        size: M
+        deps: [T2030]
+        deliverable: Select、Extract、Split、Collect Events、Graph、Pairwise Clip/Intersect/Dissolve
+        acceptance: 与经典工具结果一致（容差内）
+        verify: cargo test -p hgis-analysis extract_pairwise
+      - id: T2033
+        title: Analysis 数值对照
+        size: M
+        deps: [T2031, T2032]
+        deliverable: 与 ArcMap 输出对照的黄金用例与报告
+        acceptance: 几何/属性误差在阈值内
+        verify: cargo xtask parity analysis
+
+  - id: E24
+    phase: P2
+    name: 工具箱 · Data Management
+    goal: 字段/要素类/域/子类型/投影/合并/修复/索引/栅格管理
+    spec: 01 文档 M04 / 10.2
+    tasks:
+      - id: T2040
+        title: 字段与要素类管理工具
+        size: M
+        deps: [T2023, T1091]
+        deliverable: 创建/删除/重命名字段、创建要素类/数据集、字段属性
+        acceptance: 类型映射正确；GeoPackage 往返一致
+        verify: cargo test -p hgis-analysis data_mgmt_fields
+      - id: T2041
+        title: 域、子类型与关系类
+        size: M
+        deps: [T2040]
+        deliverable: 编码/范围域、子类型、默认值、关系类、校验
+        acceptance: 编辑时校验生效；导出保留
+        verify: cargo test -p hgis-analysis domains
+      - id: T2042
+        title: 投影、合并与追加
+        size: M
+        deps: [T0013, T2030]
+        deliverable: Project、Define Projection、Batch Project、Merge、Append
+        acceptance: 坐标系正确；字段映射可配置
+        verify: cargo test -p hgis-analysis project_merge
+      - id: T2043
+        title: 修复几何、概化、索引与比较
+        size: M
+        deps: [T2004]
+        deliverable: Check/Repair Geometry、Generalize、Multipart to Singlepart、Eliminate、Add Index、Feature Compare
+        acceptance: 脏几何修复后可读；比较报告正确
+        verify: cargo test -p hgis-analysis geometry_tools
+      - id: T2044
+        title: 栅格数据管理
+        size: M
+        deps: [T0025]
+        deliverable: 投影/裁剪/拼接/重采样/金字塔/栅格属性
+        acceptance: 输出与 GDAL 对照一致
+        verify: cargo test -p hgis-analysis raster_mgmt
+
+  - id: E25
+    phase: P2
+    name: 工具箱 · Conversion 与 Editing
+    goal: 格式转换、矢量化/栅格化、编辑工具注册
+    spec: 01 文档 10.2
+    tasks:
+      - id: T2050
+        title: 格式转换工具
+        size: M
+        deps: [T1090, T1091]
+        deliverable: 转 Shapefile/GeoPackage/GeoJSON/KML/Excel/CAD、要素转栅格基础
+        acceptance: 字段/编码/坐标系保持
+        verify: cargo test -p hgis-analysis conversion
+      - id: T2051
+        title: 矢量化与栅格化
+        size: L
+        deps: [T0025]
+        deliverable: 栅格转点/面、要素转点/线/面、多边形栅格化、扫描线填充
+        acceptance: 与 ArcMap 对照一致（容差内）
+        verify: cargo test -p hgis-analysis vectorize
+      - id: T2052
+        title: 编辑工具与工具箱注册
+        size: M
+        deps: [T2004]
+        deliverable: 捕捉/概化/分割/合并/COGO 工具化、注册与帮助
+        acceptance: 工具箱中可见并可运行
+        verify: cargo test -p hgis-analysis editing_tools
+
+  - id: E26
+    phase: P2
+    name: ModelBuilder
+    goal: 模型 DAG、执行器、画布、参数/导出 Python/嵌套
+    spec: 01 文档 M09-07
+    tasks:
+      - id: T2060
+        title: 模型 DAG 与序列化
+        size: M
+        deps: [T2020]
+        deliverable: 节点/连线/变量/迭代器/前提条件、类型检查、JSON 格式
+        acceptance: 模型往返一致；非法连线被拒绝
+        verify: cargo test -p hgis-gp model_graph
+      - id: T2061
+        title: 模型执行器
+        size: L
+        deps: [T2060]
+        deliverable: 拓扑排序、迭代展开、前提条件、反馈、错误处理
+        acceptance: 含迭代器模型结果正确；可取消
+        verify: cargo test -p hgis-gp model_exec
+      - id: T2062
+        title: 模型画布 UI
+        size: L
+        deps: [T2060]
+        deliverable: 节点/连线绘制、拖拽、缩放、检查器、运行面板
+        acceptance: 20 节点模型操作流畅
+        verify: xcodebuild test + 手工验收
+      - id: T2063
+        title: 模型参数、导出 Python 与嵌套
+        size: M
+        deps: [T2061]
+        deliverable: 模型参数、校验、导出 Python、保存为工具箱工具、嵌套模型
+        acceptance: 导出脚本可运行且结果一致
+        verify: cargo test -p hgis-gp model_export
+
+  - id: E27
+    phase: P2
+    name: Python 与 arcpy
+    goal: 内嵌 CPython、hgis API、Python 窗口、arcpy shim v1、arcpy.mp、脚本工具
+    spec: 02 文档 5.4 / 01 文档 M11
+    tasks:
+      - id: T2070
+        title: 嵌入 CPython 3.12
+        size: L
+        deps: [T0004]
+        deliverable: PyO3 初始化、独立解释器/venv、GIL 释放、stdout/stderr 捕获、包路径
+        acceptance: 应用内可执行脚本并捕获输出；长任务不阻塞 UI
+        verify: cargo test -p hgis-python embed
+      - id: T2071
+        title: hgis Python API
+        size: M
+        deps: [T2070, T2020]
+        deliverable: Session、图层、工具调用、导出、DataFrame/Arrow 互转
+        acceptance: 脚本可完成打开→分析→导出
+        verify: cargo test -p hgis-python api
+      - id: T2072
+        title: Python 窗口 UI
+        size: L
+        deps: [T2070]
+        deliverable: REPL、多行输入、补全、帮助、历史、输出着色、脚本运行
+        acceptance: 补全来自真实签名；异常可读
+        verify: xcodebuild test + 手工验收
+      - id: T2073
+        title: arcpy 兼容层 v1
+        size: L
+        deps: [T2071]
+        deliverable: arcpy.env、management/analysis、da 游标、Array/Point/Polygon/Polyline
+        acceptance: 20 个常见 arcpy 脚本样例可直接运行
+        verify: cargo test -p hgis-python arcpy
+      - id: T2074
+        title: arcpy.mp 与脚本工具
+        size: L
+        deps: [T2073]
+        deliverable: Project/Map/Layer/Layout/exportToPDF、.pyt 子集、脚本工具注册
+        acceptance: 用 arcpy.mp 批量导出 PDF 成功
+        verify: cargo test -p hgis-python arcpy_mp
+
+  - id: E28
+    phase: P2
+    name: CLI 与 MCP
+    goal: 命令行与 MCP 服务，和 UI 同构
+    spec: 02 文档 5.4 / 01 文档 M11
+    tasks:
+      - id: T2080
+        title: hgis-cli
+        size: M
+        deps: [T2020]
+        deliverable: open/render/run/info/export/commands、JSON 输出、退出码
+        acceptance: 无界面完成打开→工具→出图
+        verify: cargo test -p hgis-cli
+      - id: T2081
+        title: MCP 服务器
+        size: M
+        deps: [T2080]
+        deliverable: stdio JSON-RPC、工具发现/调用、权限策略（默认拒绝写/网络）
+        acceptance: 外部 Agent 可列出并调用工具；未授权操作被拒绝
+        verify: cargo test -p hgis-mcp
+
+  - id: E29
+    phase: P2
+    name: 验收与性能
+    goal: 真实流程 E2E、工具对照、性能报告
+    spec: 02 文档 6 / 8
+    tasks:
+      - id: T2090
+        title: 真实工作流端到端
+        size: M
+        deps: [T2052, T2074]
+        deliverable: 清洗→建库→分析→出图→脚本复现的 E2E 用例
+        acceptance: 全流程通过且可重复
+        verify: cargo xtask e2e workflow
+      - id: T2091
+        title: 工具数值对照
+        size: M
+        deps: [T2033, T2043]
+        deliverable: 与 ArcMap 对照的黄金用例集与差异报告
+        acceptance: 误差在阈值内
+        verify: cargo xtask parity p2
+      - id: T2092
+        title: 性能基准与 Phase 2 验收
+        size: M
+        deps: [T2030, T2090]
+        deliverable: 空间连接/缓冲区/属性表基准、验收报告
+        acceptance: 指标达标；遗留问题登记
+        verify: cargo xtask bench p2
+
+  - id: E30
+    phase: P3
+    name: Spatial Analyst 基础
+    goal: 地图代数、重分类、栅格处理、提取/转换、邻域/分区
+    refine: true
+    spec: 01 文档 11.1
+    tasks:
+      - id: T3001
+        title: 地图代数与栅格计算器
+        size: L
+        deps: [T2023]
+        refine: true
+        deliverable: 表达式解析→栅格 DAG、分块并行、条件/逻辑/数学函数
+        acceptance: 复杂表达式与参考一致；分块结果无缝
+        verify: cargo test -p hgis-analysis map_algebra
+      - id: T3002
+        title: 重分类与栅格处理
+        size: M
+        deps: [T3001]
+        refine: true
+        deliverable: 重分类、查找表、重映射、聚合/重采样/平移/旋转/镜像/条件/设为空
+        acceptance: 与 ArcMap 对照一致
+        verify: cargo test -p hgis-analysis raster_ops
+      - id: T3003
+        title: 提取、转换与矢量化
+        size: M
+        deps: [T3002]
+        refine: true
+        deliverable: 按掩膜/点/多边形/属性提取、栅格转点/线/面、要素转栅格
+        acceptance: 样例对照通过
+        verify: cargo test -p hgis-analysis sa_convert
+      - id: T3004
+        title: 邻域、局部与分区统计
+        size: L
+        deps: [T3002]
+        refine: true
+        deliverable: 焦点统计、块统计、滤波器、分区统计/直方图/面积制表、局部函数
+        acceptance: 统计口径与 ArcMap 一致
+        verify: cargo test -p hgis-analysis zonal
+
+  - id: E31
+    phase: P3
+    name: Spatial Analyst 表面/水文/距离/密度/插值
+    goal: 表面、水文、距离、密度、插值、太阳辐射
+    refine: true
+    spec: 01 文档 11.1
+    tasks:
+      - id: T3010
+        title: 表面分析
+        size: L
+        deps: [T3004]
+        refine: true
+        deliverable: 坡度/坡向/曲率、山体阴影、等值线、视域、通视、填挖方、表面体积
+        acceptance: 与 ArcMap 对照误差达标；10000² < 3s
+        verify: cargo test -p hgis-analysis surface
+      - id: T3011
+        title: 水文分析
+        size: L
+        deps: [T3010]
+        refine: true
+        deliverable: 填洼（priority-flood）、流向 D8/MFD、流量累积、河网分级/链接、流域、分水岭、水流长度
+        acceptance: 标准 DEM 样例结果与参考一致
+        verify: cargo test -p hgis-analysis hydrology
+      - id: T3012
+        title: 距离与成本分析
+        size: L
+        deps: [T3004]
+        refine: true
+        deliverable: 欧氏/成本距离/方向/分配、路径距离、廊道、最小成本路径、成本连通性
+        acceptance: 与 ArcMap 对照一致
+        verify: cargo test -p hgis-analysis distance
+      - id: T3013
+        title: 密度分析
+        size: M
+        deps: [T3004]
+        refine: true
+        deliverable: 点密度、线密度、核密度
+        acceptance: 结果与参考一致；百万点并行
+        verify: cargo test -p hgis-analysis density
+      - id: T3014
+        title: 插值
+        size: L
+        deps: [T3012]
+        refine: true
+        deliverable: IDW、克里金、样条、自然邻域、趋势、扩散核、分裂线
+        acceptance: 与地统计共用核心；样例对照通过
+        verify: cargo test -p hgis-analysis interpolation
+      - id: T3015
+        title: 太阳辐射
+        size: L
+        deps: [T3010]
+        refine: true
+        deliverable: 点/面积太阳辐射、日照时数、天空视域、太阳图
+        acceptance: 与参考模型趋势一致
+        verify: cargo test -p hgis-analysis solar
+
+  - id: E32
+    phase: P3
+    name: 影像分析
+    goal: 栅格函数链、函数库、影像分析窗口 v2、正射/配准
+    refine: true
+    spec: 01 文档 M16
+    tasks:
+      - id: T3020
+        title: 栅格函数链与函数库
+        size: L
+        deps: [T3002]
+        refine: true
+        deliverable: RasterFunction DAG、惰性求值、NDVI/NDWI/拉伸/Con/重分类/裁剪/掩膜/波段合成、函数模板读写
+        acceptance: 函数链可保存/复用；预览 < 1s
+        verify: cargo test -p hgis-analysis raster_functions
+      - id: T3021
+        title: 影像分析窗口 v2 与正射/配准
+        size: L
+        deps: [T3020]
+        refine: true
+        deliverable: 函数链编辑器、时间滑块、卷帘、RPC 正射、空间校正
+        acceptance: 交互流畅；输出位置正确
+        verify: 手工验收 + 集成测试
+
+  - id: E33
+    phase: P3
+    name: 三维基础
+    goal: 3D 视图、地形、TIN、3D 要素与 glTF
+    refine: true
+    spec: 01 文档 M15 / 11.2
+    tasks:
+      - id: T3030
+        title: 3D 视图与地形
+        size: L
+        deps: [T0037]
+        refine: true
+        deliverable: 透视相机、深度、地形 LOD 四叉树、光照/法线、垂直夸张、DEM drape
+        acceptance: 百万三角形 60fps
+        verify: cargo bench -p hgis-render scene3d
+      - id: T3031
+        title: TIN
+        size: L
+        deps: [T3030]
+        refine: true
+        deliverable: 创建/编辑 TIN、约束边、TIN 域、转栅格/要素/点
+        acceptance: Delaunay 与约束正确；样例对照通过
+        verify: cargo test -p hgis-analysis tin
+      - id: T3032
+        title: 3D 要素与 glTF
+        size: L
+        deps: [T3030]
+        refine: true
+        deliverable: 挤出、3D 线/面、多面体、纹理、3D 符号、glTF/OBJ 导入导出
+        acceptance: 场景正确渲染；导出可被查看器打开
+        verify: cargo test -p hgis-render features3d
+
+  - id: E34
+    phase: P3
+    name: 3D 分析与 ArcScene/ArcGlobe
+    goal: 3D 表面分析、点云、地球 LOD、3D Tiles/I3S
+    refine: true
+    spec: 01 文档 11.2
+    tasks:
+      - id: T3040
+        title: 3D 表面分析
+        size: L
+        deps: [T3031]
+        refine: true
+        deliverable: 通视、视域、剖面、体积/填挖、表面差异、表面长度/信息
+        acceptance: 与 ArcMap 对照一致
+        verify: cargo test -p hgis-analysis surface3d
+      - id: T3041
+        title: 点云
+        size: L
+        deps: [T3030]
+        refine: true
+        deliverable: LAS/LAZ 读取、八叉树 LOD、着色、分类、剖面、转栅格/TIN
+        acceptance: 千万点流畅；分类结果可用
+        verify: cargo bench -p hgis-render pointcloud
+      - id: T3042
+        title: ArcGlobe LOD 与 3D Tiles/I3S
+        size: L
+        deps: [T3030]
+        refine: true
+        deliverable: 球面四叉树 LOD、地球图层、缓存、3D Tiles/I3S 加载
+        acceptance: 全球数据流畅；瓦片按需加载
+        verify: 手工验收 + 基准
+
+  - id: E35
+    phase: P3
+    name: Network Analyst
+    goal: 网络数据集与图、路径/服务区/最近设施/OD、位置分配/VRP、结果输出
+    refine: true
+    spec: 01 文档 11.3
+    tasks:
+      - id: T3050
+        title: 网络数据集与图
+        size: L
+        deps: [T2023]
+        refine: true
+        deliverable: 边/转弯/转向、成本/限制/等级、连通性、CSR 图、构建、网络标识
+        acceptance: 构建与连通性规则正确
+        verify: cargo test -p hgis-analysis network_dataset
+      - id: T3051
+        title: 网络求解器
+        size: L
+        deps: [T3050]
+        refine: true
+        deliverable: 路径、服务区、最近设施点、OD 成本矩阵、障碍
+        acceptance: 与参考求解器一致；10 万边 < 1s（CH）
+        verify: cargo test -p hgis-analysis network_solvers
+      - id: T3052
+        title: 位置分配、VRP 与结果输出
+        size: L
+        deps: [T3051]
+        refine: true
+        deliverable: 位置分配、VRP、路线方向、结果图层/图例
+        acceptance: 样例可行且目标值合理
+        verify: cargo test -p hgis-analysis network_advanced
+
+  - id: E36
+    phase: P3
+    name: Geostatistical Analyst
+    goal: EDA/变异函数/插值、模拟/交叉验证/GA 图层
+    refine: true
+    spec: 01 文档 11.4
+    tasks:
+      - id: T3060
+        title: 地统计 EDA、变异函数与插值
+        size: L
+        deps: [T3014]
+        refine: true
+        deliverable: 直方图/QQ/趋势/半变异函数云、模型拟合、普通/简单/泛/协同/指示克里金
+        acceptance: 与参考实现对照达标
+        verify: cargo test -p hgis-analysis geostat
+      - id: T3061
+        title: 模拟、交叉验证与 GA 图层
+        size: L
+        deps: [T3060]
+        refine: true
+        deliverable: 条件高斯模拟、交叉验证、预测/标准差/概率图层、地统计向导 UI
+        acceptance: 图层可渲染并导出
+        verify: cargo test -p hgis-analysis geostat_sim
+
+  - id: E37
+    phase: P3
+    name: Spatial Statistics
+    goal: 模式/聚类/权重、GWR/回归/采样
+    refine: true
+    spec: 01 文档 11.4
+    tasks:
+      - id: T3070
+        title: 空间模式与聚类
+        size: L
+        deps: [T2023]
+        refine: true
+        deliverable: 平均最近邻、General G、Moran's I、Ripley K、Gi* 热点、LISA、中心/标准距离/椭圆、空间权重矩阵
+        acceptance: 与 ArcMap 对照达标
+        verify: cargo test -p hgis-analysis spatial_stats
+      - id: T3071
+        title: GWR、空间回归与采样
+        size: L
+        deps: [T3070]
+        refine: true
+        deliverable: GWR、空间滞后/误差、空间马尔可夫、平衡点采样、HDBSCAN
+        acceptance: 样例结果合理且可复现
+        verify: cargo test -p hgis-analysis spatial_regression
+
+  - id: E38
+    phase: P3
+    name: 线性参考与地理编码
+    goal: 路线/事件/动态分段；地址定位器与批量地理编码
+    refine: true
+    spec: 01 文档 11.4
+    tasks:
+      - id: T3080
+        title: 线性参考
+        size: L
+        deps: [T2001]
+        refine: true
+        deliverable: 创建/标定路线、点/线事件、叠置、动态分段、路线转换
+        acceptance: 事件定位与区间运算正确
+        verify: cargo test -p hgis-analysis linear_ref
+      - id: T3081
+        title: 地理编码
+        size: L
+        deps: [T2023]
+        refine: true
+        deliverable: 地址定位器、解析/匹配/评分、单/批量/反向、地址检查器
+        acceptance: 样例地址匹配率达标；离线可用
+        verify: cargo test -p hgis-analysis geocoding
+
+  - id: E39
+    phase: P3
+    name: 扩展验收
+    goal: 各扩展案例复现与对照报告
+    refine: true
+    spec: 02 文档 8
+    tasks:
+      - id: T3090
+        title: 扩展模块案例复现与验收
+        size: L
+        deps: [T3015, T3021, T3042, T3052, T3061, T3071, T3081]
+        refine: true
+        deliverable: 官方教程案例集、数值对照报告、性能报告、遗留清单
+        acceptance: 案例全部可复现；误差达标
+        verify: cargo xtask parity p3
+
+  - id: E40
+    phase: P4
+    name: 分支版本化
+    goal: delta 表、版本树、协调/冲突、PostGIS 多用户
+    refine: true
+    spec: 02 文档 5.3
+    tasks:
+      - id: T4001
+        title: 分支版本数据模型
+        size: L
+        deps: [T2001]
+        refine: true
+        deliverable: 基表 + delta add/delete/update、版本树、版本切换、保存/提交
+        acceptance: 单机版本往返与切换正确
+        verify: cargo test -p hgis-engine versioning
+      - id: T4002
+        title: 协调、冲突与提交
+        size: L
+        deps: [T4001]
+        refine: true
+        deliverable: 共同祖先、三方合并、属性/几何/删除冲突、冲突 UI、提交
+        acceptance: 冲突用例矩阵全部通过
+        verify: cargo test -p hgis-engine reconcile
+      - id: T4003
+        title: PostGIS 多用户版本化
+        size: L
+        deps: [T4002]
+        refine: true
+        deliverable: 事务/行锁/advisory lock、并发编辑、权限、连接管理
+        acceptance: 20 并发编辑无丢失更新
+        verify: cargo test -p hgis-engine versioning_pg --ignored
+
+  - id: E41
+    phase: P4
+    name: 企业数据库
+    goal: PostGIS provider 与企业连接/权限
+    refine: true
+    spec: 01 文档 M03 / M12
+    tasks:
+      - id: T4010
+        title: PostGIS 数据源
+        size: L
+        deps: [T2023]
+        refine: true
+        deliverable: 连接、schema/表枚举、空间查询下推、读写、事务
+        acceptance: 百万要素分页/查询达标
+        verify: cargo test -p hgis-data postgis --ignored
+      - id: T4011
+        title: 企业连接与权限
+        size: M
+        deps: [T4010]
+        refine: true
+        deliverable: 连接管理、Keychain 凭据、只读/读写、权限提示
+        acceptance: 凭据不落盘明文；权限错误可读
+        verify: 手工验收 + 单元测试
+
+  - id: E42
+    phase: P4
+    name: 归档、复制与离线
+    goal: 归档、复制/同步、离线编辑
+    refine: true
+    spec: 01 文档 M04 / M12
+    tasks:
+      - id: T4020
+        title: 归档
+        size: M
+        deps: [T4001]
+        refine: true
+        deliverable: 归档表、历史查询、时间点恢复
+        acceptance: 归档后历史可查
+        verify: cargo test -p hgis-engine archive
+      - id: T4021
+        title: 复制与离线同步
+        size: L
+        deps: [T4002]
+        refine: true
+        deliverable: 单向/双向复制、delta 同步、冲突提示、离线包
+        acceptance: 离线修改同步后一致
+        verify: cargo test -p hgis-engine replication
+
+  - id: E43
+    phase: P4
+    name: 发布、切片与服务
+    goal: 栅格/矢量切片、PMTiles、服务发布、OGC API
+    refine: true
+    spec: 01 文档 M12
+    tasks:
+      - id: T4030
+        title: 切片生成与 PMTiles
+        size: L
+        deps: [T1071]
+        refine: true
+        deliverable: 栅格切片、MVT 生成、PMTiles 打包、缓存管理
+        acceptance: 百万要素切片可生成并被自身加载
+        verify: cargo test -p hgis-render tiling
+      - id: T4040
+        title: 服务发布与 OGC API
+        size: L
+        deps: [T4030]
+        refine: true
+        deliverable: 本地服务、地图/要素/瓦片端点、OGC API Features、服务定义导出
+        acceptance: QGIS/浏览器可访问
+        verify: 集成测试
+
+  - id: E44
+    phase: P4
+    name: 迁移器
+    goal: APRX/QGZ/LYR 导入、MXD 迁移工具包
+    refine: true
+    spec: 01 文档 M02 / 19
+    tasks:
+      - id: T4050
+        title: APRX/QGZ/LYR 导入
+        size: L
+        deps: [T1094]
+        refine: true
+        deliverable: zip/XML 解析、图层/符号/布局映射、导入报告
+        acceptance: 常见工程可导入并渲染
+        verify: cargo test -p hgis-map import_projects
+      - id: T4051
+        title: MXD 迁移工具包
+        size: L
+        deps: [T4050]
+        refine: true
+        deliverable: ArcPy 导出脚本、迁移向导、清单报告、文档
+        acceptance: 按文档可将 MXD 数据/样式迁移为开放格式
+        verify: 人工验收
+
+  - id: E45
+    phase: P4
+    name: 插件体系
+    goal: WASM 插件宿主、插件 API/SDK
+    refine: true
+    spec: 02 文档 3.1 D12
+    tasks:
+      - id: T4060
+        title: WASM 插件宿主
+        size: L
+        deps: [T0041]
+        refine: true
+        deliverable: wasmtime 沙箱、权限、命令/工具注册、生命周期、崩溃隔离
+        acceptance: 示例插件可注册命令并运行
+        verify: cargo test -p hgis-engine plugins
+      - id: T4061
+        title: 插件 API 与 SDK
+        size: M
+        deps: [T4060]
+        refine: true
+        deliverable: Rust SDK、清单格式、示例插件、打包/签名
+        acceptance: 第三方按文档可构建插件
+        verify: cargo test -p hgis-plugin-sdk
+
+  - id: E46
+    phase: P4
+    name: 长尾扩展
+    goal: Cartography/ETL、Schematics/Tracking/Parcel/Data Reviewer
+    refine: true
+    spec: 01 文档 11.4 / 19
+    tasks:
+      - id: T4070
+        title: Cartography 与 ETL
+        size: L
+        deps: [T2052]
+        refine: true
+        deliverable: 制图综合/掩膜/注记工具、ETL 管道
+        acceptance: 常用工具可用
+        verify: cargo test -p hgis-analysis cartography
+      - id: T4080
+        title: Schematics/Tracking/Parcel/Reviewer
+        size: L
+        deps: [T2052]
+        refine: true
+        deliverable: 示意图、时间回放、宗地基础、质检规则库
+        acceptance: 按优先级逐项可用
+        verify: cargo test -p hgis-analysis longtail
+
+  - id: E47
+    phase: P4
+    name: AI 助手与调度
+    goal: AI 对话式命令、任务调度/队列
+    refine: true
+    spec: 01 文档 M11
+    tasks:
+      - id: T4090
+        title: AI 助手
+        size: L
+        deps: [T2081]
+        refine: true
+        deliverable: 对话窗格、命令生成、确认机制、可撤销、本地/云端模型可选
+        acceptance: 写操作需确认；错误可恢复
+        verify: 手工验收
+      - id: T4091
+        title: 任务调度与批处理队列
+        size: M
+        deps: [T2024]
+        refine: true
+        deliverable: 定时任务、队列、重试、通知、日志
+        acceptance: 任务按计划运行并通知
+        verify: cargo test -p hgis-engine scheduler
+
+  - id: E48
+    phase: P4
+    name: 打磨
+    goal: 性能/稳定性/崩溃恢复、多语言/无障碍/文档
+    refine: true
+    spec: 02 文档 6 / 10
+    tasks:
+      - id: T4100
+        title: 性能、稳定性与崩溃恢复
+        size: L
+        deps: [T3090]
+        refine: true
+        deliverable: 压力测试、内存泄漏排查、崩溃恢复、崩溃率统计
+        acceptance: 1000 万要素场景达标；崩溃率 < 0.1%
+        verify: cargo xtask bench final
+      - id: T4110
+        title: 多语言、无障碍与文档
+        size: M
+        deps: [T3090]
+        refine: true
+        deliverable: 中英繁字符串、VoiceOver 基础、用户手册、迁移指南
+        acceptance: 关键流程可键盘操作；文档覆盖全部功能
+        verify: 人工验收
+
+  - id: E49
+    phase: P4
+    name: 1.0 发布
+    goal: 签名/公证/更新/关于页/打赏/Homebrew
+    refine: true
+    spec: 02 文档 7
+    tasks:
+      - id: T4120
+        title: 1.0 打包发布
+        size: L
+        deps: [T4100, T4110]
+        refine: true
+        deliverable: 签名+公证、DMG、Sparkle appcast、应用内更新、关于页、打赏、Homebrew cask、Release 说明
+        acceptance: 干净机器安装可用；应用内更新成功
+        verify: 人工验收

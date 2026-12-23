@@ -1,0 +1,9 @@
+//! L2 · 数据层：GeoArrow 要素模型、格式 Provider、空间索引、SQL、栅格与瓦片缓存。
+//!
+//! 分层规则：只允许依赖 L0–L1。
+
+/// 本 crate 在分层架构中的层级（L2）。
+pub const LAYER: u8 = 2;
+
+/// 直接依赖的层级（用于自检与文档）。
+pub const DEPENDENCY_LAYERS: &[u8] = &[hgis_core::LAYER, hgis_geom::LAYER];

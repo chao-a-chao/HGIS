@@ -1,0 +1,11 @@
+[package]
+name = "hgis-map"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hgis-core.workspace = true
+hgis-geom.workspace = true
+hgis-data.workspace = true

@@ -1,0 +1,21 @@
+# Build output
+/target/
+/build/
+**/*.rs.bk
+
+# macOS
+.DS_Store
+*.xcuserstate
+xcuserdata/
+DerivedData/
+.build/
+
+# Swift / Xcode
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+
+# Local artifacts
+/docs/artifacts/
+/tests/data/generated/
+*.log
