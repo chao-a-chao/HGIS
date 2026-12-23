@@ -37,6 +37,11 @@
 - 子任务必须可独立验收、单个运行可完成；不要改变 Epic 目标与阶段退出标准。
 - 更新后运行 `validate` 与 `board`，在回复里列出拆分结果。
 
+**本机环境注意**
+- Rust 工具链在 `~/.cargo/bin`，执行 cargo 前先 `export PATH="$HOME/.cargo/bin:$PATH"`。
+- Swift/SwiftPM 构建统一用 `swift build --disable-sandbox`（本机嵌套沙箱限制）；不要依赖 `xcodebuild` 或 `brew`。
+- `cargo xtask ci` 在未安装 nextest / cargo-deny 时会自动回退 / 跳过，属正常。
+
 **安全与边界**
 - 不修改 `docs/01`、`docs/02` 的结论与范围；发现计划有问题时在回复里提出，不擅自改。
 - 不执行破坏性操作（删除用户文件、重置仓库、覆盖未提交改动）；不访问无关目录。
