@@ -161,6 +161,13 @@ epics:
         deliverable: Point/LineString/Polygon/Multi* 包装、Extent、单位换算、GeoArrow 互转占位
         acceptance: 构造/序列化/包围盒/空几何测试通过
         verify: cargo test -p hgis-geom
+        status: done
+        note: >-
+          实现 Coord、Point/LineString/Polygon/Multi*/Geometry 枚举、Extent（校验/合并/求交/包含/中心/面积）、
+          长度/面积/角度单位换算（LinearUnit/AreaUnit/AngleUnit，含亩、美制测量英尺）、
+          GeoArrow 互转占位（ToGeoArrow → GeoArrowPlaceholder 交错坐标+偏移）；serde JSON 序列化往返；
+          23 项测试通过（18 单测 + 5 集成），clippy/nextest/CI 全绿。
+        done_at: 2026-12-24
       - id: T0011
         title: PROJ 构建与链接
         size: L

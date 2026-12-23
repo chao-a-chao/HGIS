@@ -490,6 +490,9 @@ name = "hgis-geom"
 version = "0.1.0"
 dependencies = [
  "hgis-core",
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

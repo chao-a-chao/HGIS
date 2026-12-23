@@ -1,6 +1,26 @@
 //! L1 · 几何与坐标：坐标、几何、测地、CRS/投影、空间谓词、简化、三角化。
 //!
 //! 分层规则：只允许依赖 L0 `hgis-core`。
+//!
+//! T0010 提供基础几何模型（[`Coord`]、[`Point`]、[`LineString`]、[`Polygon`]、
+//! `Multi*`、[`Geometry`]）、外包矩形 [`Extent`]、单位换算 [`units`] 与
+//! GeoArrow 互转占位 [`geoarrow`]。
+
+pub mod coord;
+pub mod error;
+pub mod extent;
+pub mod geoarrow;
+pub mod geometry;
+pub mod units;
+
+pub use coord::Coord;
+pub use error::{GeomError, Result};
+pub use extent::Extent;
+pub use geoarrow::{CoordLayout, GeoArrowPlaceholder, GeoArrowType, ToGeoArrow};
+pub use geometry::{
+    Geometry, LineString, MultiLineString, MultiPoint, MultiPolygon, Point, Polygon,
+};
+pub use units::{AngleUnit, AreaUnit, LinearUnit, convert_angle, convert_area, convert_length};
 
 /// 本 crate 在分层架构中的层级（L1）。
 pub const LAYER: u8 = 1;
