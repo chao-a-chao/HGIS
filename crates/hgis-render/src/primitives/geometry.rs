@@ -26,7 +26,8 @@ pub const MIN_SEGMENT_LEN: f32 = 1.0e-3;
 /// 内部折点端的端点编码：不做端边 AA（由连接几何覆盖折点区域）。
 const OPEN_CAP: f32 = 3.0;
 
-fn validate_color(color: [f32; 4]) -> Result<()> {
+/// 校验 RGBA 颜色分量（0..=1 且有限）；供图元与场景符号共用。
+pub(crate) fn validate_color(color: [f32; 4]) -> Result<()> {
     for (name, value) in ["r", "g", "b", "a"].into_iter().zip(color) {
         if !value.is_finite() || !(0.0..=1.0).contains(&value) {
             return Err(HgisError::InvalidInput(format!(

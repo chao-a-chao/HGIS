@@ -552,6 +552,20 @@ epics:
         deliverable: 图层→符号→绘制批次；最小符号模型（纯色/线宽/点大小）；可见性/范围过滤
         acceptance: 多图层叠加顺序正确；批次合并减少 draw call
         verify: cargo test -p hgis-render scene
+        status: done
+        note: >-
+          hgis-render 新增 scene 模块（scene.rs / scene/tests.rs / benches/scene.rs）：PointSymbol/LineSymbol/PolygonSymbol/
+          LayerSymbol、Layer（id/name/visible/z/data_version/symbol/features，几何用 hgis_geom::Geometry 地图坐标）、
+          SceneCompiler::compile(device, &[Layer], &Camera) -> CompiledScene；按 (z, 输入顺序) 排序、隐藏图层跳过、
+          Camera::world_to_screen 投影、世界包围盒 + 屏幕包围盒两级范围过滤（边距 cull_margin 8px + 符号外扩）、
+          面环去闭合/相邻重复点；按管线顺序（面→线→点）贪心合并连续图层为批次（回退即切批，保证叠加顺序），
+          空批次丢弃；SceneStats/PrimitiveCounts 统计 features/culled/skipped/batches/draw_calls；
+          SceneCache 按 (相机 + 边距 + 各图层 id/data_version/visible/z/symbol) 复用 PreparedPrimitives；
+          PrimitiveRenderer::render_compiled（视口 uniform 写一次，按批次绘制）与 CanvasRenderer::render_scene_frame
+          （懒创建图元渲染器 + 缓存编译 + 绘制呈现，scene_cache_stats/last_scene_stats）接入画布；
+          12 项测试（含 2 项离屏像素验证叠加顺序与跨批次顺序）；基准：10 万点编译 1.87ms、5000 折线 1.06ms、
+          1000 面 0.35ms、缓存命中 0.02µs（不重编译/不上传）；cargo xtask ci 全绿；docs/19 §9 记录口径。
+        done_at: 2026-12-24
       - id: T0034
         title: LOD 四叉树几何瓦片
         size: L

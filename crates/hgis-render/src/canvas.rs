@@ -19,7 +19,10 @@ use std::time::Instant;
 
 use hgis_core::{HgisError, Result};
 
-use crate::stats::{FpsMeter, FrameStats};
+use crate::camera::Camera;
+use crate::primitives::PrimitiveRenderer;
+use crate::scene::{Layer, SceneCache, SceneCacheStats, SceneCompiler, SceneStats};
+use crate::stats::{FpsMeter, FrameStats, FrameTiming};
 
 /// 默认清屏颜色（深蓝灰，不透明）。
 pub const DEFAULT_CLEAR_COLOR: [f64; 4] = [0.075, 0.11, 0.16, 1.0];
@@ -155,6 +158,9 @@ pub struct CanvasRenderer {
     adapter_name: String,
     backend: String,
     max_texture_dimension_2d: u32,
+    primitives: Option<PrimitiveRenderer>,
+    scene_compiler: SceneCompiler,
+    scene_cache: SceneCache,
 }
 
 impl std::fmt::Debug for CanvasRenderer {
@@ -298,6 +304,9 @@ impl CanvasRenderer {
             adapter_name: adapter_info.name,
             backend: format!("{:?}", adapter_info.backend),
             max_texture_dimension_2d: max_dimension,
+            primitives: None,
+            scene_compiler: SceneCompiler::default(),
+            scene_cache: SceneCache::new(),
         })
     }
 
@@ -344,26 +353,7 @@ impl CanvasRenderer {
     /// 渲染并呈现一帧（清屏），返回本帧统计。
     pub fn render_frame(&mut self) -> Result<FrameStats> {
         let start = Instant::now();
-        let frame = match self.surface.get_current_texture() {
-            Ok(frame) => frame,
-            Err(wgpu::SurfaceError::Outdated | wgpu::SurfaceError::Lost) => {
-                // 窗口缩放/屏幕切换后旧交换链可能过期：重建配置并重试一次
-                self.meter.note_outdated();
-                self.reconfigure();
-                match self.surface.get_current_texture() {
-                    Ok(frame) => frame,
-                    Err(wgpu::SurfaceError::Outdated | wgpu::SurfaceError::Lost) => {
-                        self.meter.note_outdated();
-                        self.reconfigure();
-                        self.surface
-                            .get_current_texture()
-                            .map_err(map_surface_error)?
-                    }
-                    Err(err) => return Err(map_surface_error(err)),
-                }
-            }
-            Err(err) => return Err(map_surface_error(err)),
-        };
+        let frame = self.acquire_frame()?;
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -389,13 +379,100 @@ impl CanvasRenderer {
                 occlusion_query_set: None,
             });
         }
+        Ok(self.finish_frame(frame, encoder, start))
+    }
+
+    /// 编译（或复用缓存的）图层场景并渲染呈现一帧（清屏 + 场景绘制），返回本帧统计。
+    ///
+    /// 场景缓存按 [`SceneCache`] 的键（相机 + 各图层数据版本/可见性/顺序/符号）复用：
+    /// 相机或图层未变化时不重新编译、不重新上传 GPU 缓冲（见 [`Self::scene_cache_stats`]）。
+    pub fn render_scene_frame(&mut self, layers: &[Layer], camera: &Camera) -> Result<FrameStats> {
+        let start = Instant::now();
+        let frame = self.acquire_frame()?;
+        let view = frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        if self.primitives.is_none() {
+            self.primitives = Some(PrimitiveRenderer::new(
+                &self.device,
+                &self.queue,
+                self.config.format,
+            ));
+        }
+        let (width, height) = (self.config.width, self.config.height);
+        let clear = self.clear_color;
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("hgis.canvas.scene"),
+            });
+        {
+            let scene =
+                self.scene_cache
+                    .update(&self.device, &self.scene_compiler, layers, camera)?;
+            let Some(renderer) = self.primitives.as_ref() else {
+                return Err(HgisError::Internal("图元渲染器未初始化".to_string()));
+            };
+            renderer.render_compiled(&mut encoder, &view, (width, height), Some(clear), scene);
+        }
+        Ok(self.finish_frame(frame, encoder, start))
+    }
+
+    /// 场景缓存统计（编译/命中次数、当前批次数与 draw call 数）。
+    pub fn scene_cache_stats(&self) -> SceneCacheStats {
+        self.scene_cache.stats()
+    }
+
+    /// 最近一次成功编译的场景统计（尚未编译场景时为 `None`）。
+    pub fn last_scene_stats(&self) -> Option<&SceneStats> {
+        self.scene_cache.scene().map(|scene| scene.stats())
+    }
+
+    /// 获取下一帧表面纹理；`Outdated/Lost` 时重建表面配置并重试（最多两次）。
+    fn acquire_frame(&mut self) -> Result<wgpu::SurfaceTexture> {
+        let frame = match self.surface.get_current_texture() {
+            Ok(frame) => frame,
+            Err(wgpu::SurfaceError::Outdated | wgpu::SurfaceError::Lost) => {
+                // 窗口缩放/屏幕切换后旧交换链可能过期：重建配置并重试一次
+                self.meter.note_outdated();
+                self.reconfigure();
+                match self.surface.get_current_texture() {
+                    Ok(frame) => frame,
+                    Err(wgpu::SurfaceError::Outdated | wgpu::SurfaceError::Lost) => {
+                        self.meter.note_outdated();
+                        self.reconfigure();
+                        self.surface
+                            .get_current_texture()
+                            .map_err(map_surface_error)?
+                    }
+                    Err(err) => return Err(map_surface_error(err)),
+                }
+            }
+            Err(err) => return Err(map_surface_error(err)),
+        };
+        Ok(frame)
+    }
+
+    /// 提交命令、呈现并记录帧统计。
+    fn finish_frame(
+        &mut self,
+        frame: wgpu::SurfaceTexture,
+        encoder: wgpu::CommandEncoder,
+        start: Instant,
+    ) -> FrameStats {
         self.queue.submit(Some(encoder.finish()));
         frame.present();
 
         let cpu_time = start.elapsed();
         self.meter.note_presented();
         let timing = self.meter.record_frame(start, cpu_time);
-        let stats = FrameStats {
+        let stats = self.frame_stats(timing);
+        self.last_stats = stats;
+        stats
+    }
+
+    fn frame_stats(&self, timing: FrameTiming) -> FrameStats {
+        FrameStats {
             frame_index: timing.frame_index,
             frame_time_ms: timing.frame_time_ms,
             frame_interval_ms: timing.frame_interval_ms,
@@ -409,9 +486,7 @@ impl CanvasRenderer {
             width: self.config.width,
             height: self.config.height,
             scale_factor: self.scale_factor,
-        };
-        self.last_stats = stats;
-        Ok(stats)
+        }
     }
 
     /// 最近一次成功呈现的帧统计（尚未渲染时为零值统计）。

@@ -17,6 +17,7 @@ use super::geometry::{
     JoinInstance, LineGeometry, PointInstance, PolygonVertex, PrimitiveScene, SegmentInstance,
     build_line_geometry, polygon_vertices,
 };
+use crate::scene::CompiledScene;
 
 const SHADERS: &str = include_str!("shaders.wgsl");
 
@@ -280,11 +281,34 @@ impl PrimitiveRenderer {
     pub fn render<'a>(
         &'a self,
         encoder: &'a mut wgpu::CommandEncoder,
-        target: &wgpu::TextureView,
+        target: &'a wgpu::TextureView,
         viewport: (u32, u32),
         clear: Option<wgpu::Color>,
         prepared: &'a PreparedPrimitives,
     ) {
+        self.write_viewport(viewport);
+        let mut pass = self.begin_pass(encoder, target, clear);
+        prepared.draw(&mut pass, self);
+    }
+
+    /// 编码一次编译场景渲染：写入一次视口 uniform，按批次顺序绘制（可选清屏）。
+    ///
+    /// 与 [`Self::render`] 的区别是绘制对象为 [`CompiledScene`]（可能含多个批次），
+    /// 视口 uniform 只写一次；批次顺序即图层叠加顺序。
+    pub fn render_compiled<'a>(
+        &'a self,
+        encoder: &'a mut wgpu::CommandEncoder,
+        target: &'a wgpu::TextureView,
+        viewport: (u32, u32),
+        clear: Option<wgpu::Color>,
+        scene: &'a CompiledScene,
+    ) {
+        self.write_viewport(viewport);
+        let mut pass = self.begin_pass(encoder, target, clear);
+        scene.draw(&mut pass, self);
+    }
+
+    fn write_viewport(&self, viewport: (u32, u32)) {
         let width = viewport.0.max(1) as f32;
         let height = viewport.1.max(1) as f32;
         self.queue.write_buffer(
@@ -292,11 +316,19 @@ impl PrimitiveRenderer {
             0,
             bytemuck::cast_slice(&[width, height, 0.0, 0.0]),
         );
+    }
+
+    fn begin_pass<'a>(
+        &'a self,
+        encoder: &'a mut wgpu::CommandEncoder,
+        target: &'a wgpu::TextureView,
+        clear: Option<wgpu::Color>,
+    ) -> wgpu::RenderPass<'a> {
         let load = match clear {
             Some(color) => wgpu::LoadOp::Clear(color),
             None => wgpu::LoadOp::Load,
         };
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("hgis.primitives.pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: target,
@@ -310,8 +342,7 @@ impl PrimitiveRenderer {
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
-        });
-        prepared.draw(&mut pass, self);
+        })
     }
 
     /// 便捷方法：校验场景、准备 GPU 缓冲并编码一次渲染。
