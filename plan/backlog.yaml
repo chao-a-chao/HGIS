@@ -608,6 +608,17 @@ epics:
         deliverable: 工程状态、图层集合、选择状态、增量 EngineEvent、状态快照
         acceptance: 事件顺序可重放；快照与事件一致
         verify: cargo test -p hgis-engine session
+        status: done
+        note: >-
+          hgis-engine 新增 session 模块（session.rs / session/tests.rs）：Project（name/path/crs）、LayerEntry（id/name/source/
+          symbol/visible）、Selection（active_layer + BTreeMap<LayerId, Vec<u64>>，规范化排序去重）、ViewState（相机字段镜像，
+          引擎不依赖渲染层）、StateSnapshot（含 next_layer_id，serde 可序列化）；EngineEvent（#[non_exhaustive]，后状态语义：
+          ProjectLoaded/LayerAdded/LayerRemoved/LayerReordered/VisibilityChanged/SelectionChanged/ViewChanged）；Session 所有变更方法
+          只构造事件并走 apply（与重放共用 apply_state），先校验后修改（非法事件返回 HgisError::InvalidInput 且状态/日志不变）；
+          from_snapshot / replay 支持快照恢复与事件续放；12 项测试（事件重放完全相等、中间快照续放、非法事件 14 类不变更状态、
+          快照/事件 serde 往返、选择规范化、视图校验、non_exhaustive 通配）；ADR-0001（Command/事件/Undo 契约）；docs/20 口径；
+          cargo xtask ci 全绿。
+        done_at: 2026-12-24
       - id: T0041
         title: 命令注册表与命令总线
         size: M

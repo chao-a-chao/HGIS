@@ -35,6 +35,7 @@
 | [docs/17-可扩展架构与长期演进规划.md](docs/17-可扩展架构与长期演进规划.md) | 可扩展架构设计、9 个稳定端口、扩展点矩阵、P0–P4 演进路线与治理门禁 |
 | [docs/18-团队任务分配与代码质量把控.md](docs/18-团队任务分配与代码质量把控.md) | 角色职责、近期任务分配（按角色/backlog）、DoD、评审清单与带教成长路径 |
 | [docs/19-点线面基础绘制口径.md](docs/19-点线面基础绘制口径.md) | 图元绘制（实例化点、GPU 线扩展、earcut 面带洞、解析 AA）的 API、着色器口径、测试与基准 |
+| [docs/20-引擎会话与事件口径.md](docs/20-引擎会话与事件口径.md) | 引擎 Session/Project、EngineEvent、状态快照与事件重放（T0040）；契约见 [docs/adr/0001](docs/adr/0001-engine-command-event-undo.md) |
 | [plan/backlog.yaml](plan/backlog.yaml) | 机器可读任务清单（唯一事实来源，含 deliverable / acceptance / verify / deps / status） |
 | [plan/progress.md](plan/progress.md) | 进度看板（由 `ruby plan/tools/plan.rb board` 生成） |
 | [plan/automation-prompt.md](plan/automation-prompt.md) | 定时任务提示词与细化模式说明 |

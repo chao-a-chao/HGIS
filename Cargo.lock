@@ -890,6 +890,8 @@ dependencies = [
  "hgis-geom",
  "hgis-gp",
  "hgis-map",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

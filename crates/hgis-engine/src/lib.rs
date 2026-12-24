@@ -1,6 +1,16 @@
 //! L5 · 引擎层：Session/Project、命令注册表、Undo/Redo、版本化、事件。
 //!
 //! 分层规则：只允许依赖 L0–L4。
+//!
+//! 模块：
+//! - [`session`]：Session/Project 模型与事件（T0040）——工程元数据、图层集合、选择状态、视图状态、
+//!   `EngineEvent`、可序列化快照与事件重放（引擎状态唯一事实来源）。
+
+pub mod session;
+
+pub use session::{
+    EngineEvent, LayerEntry, LayerId, Project, Selection, Session, StateSnapshot, ViewState,
+};
 
 /// 本 crate 在分层架构中的层级（L5）。
 pub const LAYER: u8 = 5;
