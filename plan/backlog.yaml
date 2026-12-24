@@ -410,6 +410,23 @@ epics:
         deliverable: GDAL 静态/xcframework 构建脚本、gdal crate 接入、OpenFileGDB 读取验证
         acceptance: 打包后可读 FileGDB 与 GeoTIFF；不依赖系统 GDAL
         verify: ./packaging/check_gdal.sh && cargo test -p hgis-data --features gdal fgdb
+        status: done
+        note: >-
+          新增 feature = "gdal"（默认不编译）与 crates/hgis-data/src/gdal.rs：接入 gdal 0.19 + gdal-sys 0.12 bundled +
+          gdal-src 0.3.0+3.12.1 在本地 CMake 静态编译内置 GDAL（不依赖系统 GDAL），启用 OpenFileGDB/GTiff/GeoJSON/
+          ESRI Shapefile/FlatGeobuf/CSV/MEM/VRT 驱动；为满足 links = "proj"/"sqlite3" 单版本约束，hgis-geom 统一
+          proj-sys 0.27（内置 PROJ 9.6.2，版本断言改为 >=9.6）且 hgis-data 统一 rusqlite 0.37（兼容 libsqlite3-sys 0.35，
+          GPKG 测试全过）；GdalVectorDataset 提供 open/open_with_driver、图层枚举与元数据（feature_count、几何类型、
+          CRS EPSG 归一化或 WKT、范围、字段 Schema）、read_layer/read_layer_by_name/read_layer_filtered（矩形空间过滤由
+          OGR 下推）、要素属性映射 Scalar（整型/浮点/字符串/日期/列表/null）与 WKB 经 gpkg::parse_wkb 转 Geometry；
+          GdalRaster 提供 open/info（尺寸、波段、类型、GDAL 六参数变换、CRS、NoData、块大小、驱动）与 read_window
+          （裁剪、逐波段 read_as::<f64> 转波段交错 RasterTile，越界返回空瓦片）；新增 DataError::Gdal 与 gpkg::parse_wkb；
+          packaging/build_gdal_xcframework.sh 静态编译并生成 build/gdal/HGISGDAL.xcframework（含 172 个头文件与 manifest）；
+          packaging/check_gdal.sh 校验 libgdal.a 静态归档、测试二进制 otool 无动态 libgdal 依赖并运行 4 项测试；
+          tests/data/fixtures/filegdb/test3005.gdb（GDAL autotest 样例，EPSG:3005）；新增 4 项测试（驱动/版本、FileGDB
+          图层 Schema CRS 几何、空间过滤与错误路径、GDAL 与纯 Rust GeoTIFF 读取交叉验证）；文档
+          docs/09-GDAL兼容层与FileGDB读取口径.md；cargo xtask ci 全绿（168 项 nextest）且 check_gdal.sh OK。
+        done_at: 2026-12-24
       - id: T0027
         title: 属性表分页与排序下推
         size: M

@@ -32,6 +32,8 @@ pub enum DataError {
     InvalidRaster(String),
     #[error("不支持的栅格特性: {0}")]
     UnsupportedRaster(String),
+    #[error("GDAL 错误: {0}")]
+    Gdal(String),
     #[error("SQLite 错误: {0}")]
     Sqlite(String),
     #[error("I/O 错误: {0}")]

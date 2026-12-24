@@ -11,6 +11,9 @@ pub mod provider;
 pub mod raster;
 pub mod shp;
 
+#[cfg(feature = "gdal")]
+pub mod gdal;
+
 pub use csv::{CsvEncoding, CsvLayer, CsvOptions, CsvProvider, read_csv, read_csv_with};
 pub use error::{DataError, Result};
 pub use geojson::{GeoJsonLayer, GeoJsonOptions, GeoJsonProvider, read_geojson, read_geojson_with};

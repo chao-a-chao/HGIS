@@ -17,7 +17,7 @@ pub mod provider;
 #[cfg(test)]
 mod tests;
 
-pub use gpb::{GpbGeometry, parse_gpb};
+pub use gpb::{GpbGeometry, parse_gpb, parse_wkb};
 pub use provider::{GeoPackageProvider, GpkgScanPlan, GpkgScanStats};
 
 use std::collections::HashSet;

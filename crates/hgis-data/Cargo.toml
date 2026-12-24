@@ -7,7 +7,8 @@ rust-version.workspace = true
 
 [dependencies]
 encoding_rs = "0.8"
-rusqlite = { version = "0.44", features = ["bundled"] }
+# 与 proj-sys 0.27 的 libsqlite3-sys 版本约束保持一致（links = "sqlite3" 只能存在一个版本）
+rusqlite = { version = "0.37", features = ["bundled"] }
 tiff = "0.11"
 futures-core = "0.3"
 hgis-core.workspace = true
@@ -15,6 +16,22 @@ hgis-geom.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }
 thiserror.workspace = true
+gdal = { version = "0.19", optional = true }
+gdal-sys = { version = "0.12", optional = true }
+gdal-src = { version = "0.3", optional = true, default-features = false, features = [
+  "driver_openfilegdb",
+  "driver_gtiff",
+  "driver_geojson",
+  "driver_shape",
+  "driver_flatgeobuf",
+  "driver_csv",
+  "driver_mem",
+  "driver_vrt",
+] }
+
+[features]
+# GDAL 兼容层（静态编译内置 GDAL 源码，不依赖系统 GDAL）
+gdal = ["dep:gdal", "dep:gdal-sys", "dep:gdal-src", "gdal-sys/bundled"]
 
 [dev-dependencies]
 tokio.workspace = true

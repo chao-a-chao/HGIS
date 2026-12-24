@@ -683,7 +683,12 @@ mod tests {
         let ctx = ProjContext::new(test_paths(&cache)).unwrap();
         let info = ctx.info();
         assert!(info.major >= 9, "PROJ 主版本应 >= 9，实际 {}", info.version);
-        assert!(info.version.contains("9.9"), "version = {}", info.version);
+        // gdal-src 0.3 固定依赖 proj-sys 0.27（内置 PROJ 9.6.x），与 workspace 统一为该版本。
+        assert!(
+            info.major > 9 || info.minor >= 6,
+            "PROJ 版本应 >= 9.6，实际 {}",
+            info.version
+        );
 
         let db = ctx.database_path().expect("应找到 proj.db");
         assert!(db.is_file(), "proj.db 不存在: {}", db.display());

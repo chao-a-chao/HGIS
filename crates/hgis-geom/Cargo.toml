@@ -16,7 +16,8 @@ hgis-core.workspace = true
 geographiclib-rs = "0.2"
 serde.workspace = true
 thiserror.workspace = true
-proj-sys = { version = "0.28", features = ["bundled_proj"], optional = true }
+# 与 gdal-src 0.3 要求的 proj-sys 版本保持一致（links = "proj" 只能存在一个版本）
+proj-sys = { version = "0.27", features = ["bundled_proj"], optional = true }
 ureq = { version = "2", optional = true }
 
 [dev-dependencies]

@@ -112,6 +112,29 @@ pub fn parse_gpb(bytes: &[u8]) -> Result<GpbGeometry> {
     })
 }
 
+/// 解析标准 WKB（不含 GPB 头），返回二维几何（空点/空几何返回 `None`）。
+///
+/// 供 GDAL 兼容层将 OGR 几何导出的 WKB 转换为模型几何。
+pub fn parse_wkb(bytes: &[u8]) -> Result<Option<Geometry>> {
+    let mut reader = WkbReader {
+        data: bytes,
+        pos: 0,
+        has_z: false,
+        has_m: false,
+    };
+    let geometry = reader.read_geometry()?;
+    Ok(match geometry {
+        Geometry::Point(point) => {
+            if point.x().is_finite() && point.y().is_finite() {
+                Some(Geometry::Point(point))
+            } else {
+                None
+            }
+        }
+        other => Some(other),
+    })
+}
+
 fn read_i32(bytes: &[u8], offset: usize, little: bool) -> Result<i32> {
     let slice = bytes
         .get(offset..offset + 4)
