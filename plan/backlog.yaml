@@ -268,6 +268,20 @@ epics:
         deliverable: 几何数组、属性列、行视图、Schema、选择/过滤位图、零拷贝切片
         acceptance: 构造/追加/切片/序列化测试；百万要素内存占用符合预算
         verify: cargo test -p hgis-data model
+        status: done
+        note: >-
+          新增 hgis-data 错误类型（DataError）与 model 模块：Bitmap/BitmapBuilder（LSB-first u64 打包、零拷贝切片、
+          and/or/not/and_not、indices、serde）；Schema/Field/FieldType（Bool/Int32/Int64/Float32/Float64/Utf8/Binary，
+          校验字段唯一/非空/不与几何字段冲突）；CoordDim（XY/XYZ/XYM/XYZM）与 CoordBuffer；六种几何数组
+          （PointArray/LineStringArray/PolygonArray/MultiPointArray/MultiLineStringArray/MultiPolygonArray，
+          交错坐标+偏移+有效性位图，专用构建器与 GeometryArrayBuilder，GeometryArray::slice 零拷贝共享 Arc、
+          shares_buffers_with 断言、extent、concat、validate、serde）；属性列 Column 全类型数组与 ColumnBuilder
+          （零拷贝切片、scalar/get、concat、nulls、serde）；FeatureCollection（new/empty/with_fids/with_crs/with_selection、
+          行视图 RowView/RowIter/Feature、选择位图 select_all/clear/select_indices/select_where、filter/take、slice 零拷贝、
+          append 校验 Schema/CRS/要素 ID 且失败不改原集合、memory_size、serde）；新增 19 项 model 测试（位图、Schema、
+          六种几何数组与维度 Z/M、列全类型、行视图、选择/过滤/提取、零拷贝切片、追加与错误、JSON 往返、百万点要素
+          内存 32.4 MB ≤ 40 MiB 预算且 10 万行切片共享全部缓冲）；cargo xtask ci 全绿（116 项 nextest）。
+        done_at: 2026-12-24
       - id: T0021
         title: DataProvider 抽象与扫描接口
         size: M
