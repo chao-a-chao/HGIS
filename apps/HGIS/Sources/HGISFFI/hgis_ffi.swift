@@ -503,6 +503,22 @@ fileprivate struct FfiConverterUInt8: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
+    typealias FfiType = UInt32
+    typealias SwiftType = UInt32
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt32 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
     typealias FfiType = UInt64
     typealias SwiftType = UInt64
@@ -513,6 +529,22 @@ fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
 
     public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
         writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterDouble: FfiConverterPrimitive {
+    typealias FfiType = Double
+    typealias SwiftType = Double
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Double {
+        return try lift(readDouble(&buf))
+    }
+
+    public static func write(_ value: Double, into buf: inout [UInt8]) {
+        writeDouble(&buf, lower(value))
     }
 }
 
@@ -729,6 +761,618 @@ public func FfiConverterTypeBridge_lift(_ handle: UInt64) throws -> Bridge {
 }
 
 
+
+
+
+
+/**
+ * wgpu 画布对象：由 Swift 传入 `CAMetalLayer` 指针创建，渲染在 Rust/GPU 侧完成。
+ *
+ * 方法可在任意线程调用（内部互斥保护）；Swift 侧在主线程显示链接回调中调用 `render_frame`。
+ */
+public protocol RenderCanvasProtocol: AnyObject, Sendable {
+    
+    /**
+     * 表面/设备信息。
+     */
+    func info() throws  -> CanvasInfo
+    
+    /**
+     * 渲染并呈现一帧（清屏），返回本帧统计。
+     */
+    func renderFrame() throws  -> CanvasFrameStats
+    
+    /**
+     * 更新视图尺寸与 DPI（窗口缩放/屏幕切换），物理尺寸变化时重新配置表面。
+     */
+    func resize(widthPoints: Double, heightPoints: Double, scaleFactor: Double) throws  -> CanvasInfo
+    
+    /**
+     * 设置清屏颜色（RGBA，各分量 0..=1）。
+     */
+    func setClearColor(r: Double, g: Double, b: Double, a: Double) throws 
+    
+    /**
+     * 最近一次渲染的帧统计（尚未渲染时为零值统计，尺寸/缩放为当前值）。
+     */
+    func stats() throws  -> CanvasFrameStats
+    
+}
+/**
+ * wgpu 画布对象：由 Swift 传入 `CAMetalLayer` 指针创建，渲染在 Rust/GPU 侧完成。
+ *
+ * 方法可在任意线程调用（内部互斥保护）；Swift 侧在主线程显示链接回调中调用 `render_frame`。
+ */
+open class RenderCanvas: RenderCanvasProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_hgis_ffi_fn_clone_rendercanvas(self.handle, $0) }
+    }
+    /**
+     * 由 `CAMetalLayer` 裸指针初始化 wgpu 画布（设备、队列与表面配置）。
+     *
+     * `layer_handle` 为 `Unmanaged.passUnretained(layer).toOpaque()` 的整数值，必须指向
+     * 生命周期覆盖画布对象的 `CAMetalLayer`；宽高为视图点尺寸，`scale_factor` 为 Retina 缩放因子。
+     */
+public convenience init(layerHandle: UInt64, widthPoints: Double, heightPoints: Double, scaleFactor: Double)throws  {
+    let handle =
+        try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_constructor_rendercanvas_new(
+        FfiConverterUInt64.lower(layerHandle),
+        FfiConverterDouble.lower(widthPoints),
+        FfiConverterDouble.lower(heightPoints),
+        FfiConverterDouble.lower(scaleFactor),uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_hgis_ffi_fn_free_rendercanvas(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * 表面/设备信息。
+     */
+open func info()throws  -> CanvasInfo  {
+    return try  FfiConverterTypeCanvasInfo_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_rendercanvas_info(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * 渲染并呈现一帧（清屏），返回本帧统计。
+     */
+open func renderFrame()throws  -> CanvasFrameStats  {
+    return try  FfiConverterTypeCanvasFrameStats_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_rendercanvas_render_frame(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * 更新视图尺寸与 DPI（窗口缩放/屏幕切换），物理尺寸变化时重新配置表面。
+     */
+open func resize(widthPoints: Double, heightPoints: Double, scaleFactor: Double)throws  -> CanvasInfo  {
+    return try  FfiConverterTypeCanvasInfo_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_rendercanvas_resize(
+            self.uniffiCloneHandle(),
+        FfiConverterDouble.lower(widthPoints),
+        FfiConverterDouble.lower(heightPoints),
+        FfiConverterDouble.lower(scaleFactor),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * 设置清屏颜色（RGBA，各分量 0..=1）。
+     */
+open func setClearColor(r: Double, g: Double, b: Double, a: Double)throws   {try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_rendercanvas_set_clear_color(
+            self.uniffiCloneHandle(),
+        FfiConverterDouble.lower(r),
+        FfiConverterDouble.lower(g),
+        FfiConverterDouble.lower(b),
+        FfiConverterDouble.lower(a),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * 最近一次渲染的帧统计（尚未渲染时为零值统计，尺寸/缩放为当前值）。
+     */
+open func stats()throws  -> CanvasFrameStats  {
+    return try  FfiConverterTypeCanvasFrameStats_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_rendercanvas_stats(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRenderCanvas: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = RenderCanvas
+
+    public static func lift(_ handle: UInt64) throws -> RenderCanvas {
+        return RenderCanvas(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: RenderCanvas) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RenderCanvas {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: RenderCanvas, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRenderCanvas_lift(_ handle: UInt64) throws -> RenderCanvas {
+    return try FfiConverterTypeRenderCanvas.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeRenderCanvas_lower(_ value: RenderCanvas) -> UInt64 {
+    return FfiConverterTypeRenderCanvas.lower(value)
+}
+
+
+
+
+/**
+ * 画布帧率与呈现统计。
+ */
+public struct CanvasFrameStats: Equatable, Hashable {
+    /**
+     * 帧序号（从 1 开始）。
+     */
+    public var frameIndex: UInt64
+    /**
+     * 本帧 CPU 提交耗时（毫秒）。
+     */
+    public var frameTimeMs: Double
+    /**
+     * 与上一帧起始的间隔（毫秒）。
+     */
+    public var frameIntervalMs: Double
+    /**
+     * 瞬时 FPS。
+     */
+    public var instantFps: Double
+    /**
+     * 滚动窗口平均 FPS。
+     */
+    public var averageFps: Double
+    /**
+     * 窗口内最小 FPS。
+     */
+    public var minFps: Double
+    /**
+     * 窗口内最大 FPS。
+     */
+    public var maxFps: Double
+    /**
+     * 成功呈现帧数。
+     */
+    public var framesPresented: UInt64
+    /**
+     * 表面过期/丢失次数。
+     */
+    public var surfaceOutdated: UInt64
+    /**
+     * 表面重新配置次数。
+     */
+    public var sizeReconfigures: UInt64
+    /**
+     * 当前表面物理宽度（像素）。
+     */
+    public var width: UInt32
+    /**
+     * 当前表面物理高度（像素）。
+     */
+    public var height: UInt32
+    /**
+     * 当前 DPI 缩放因子。
+     */
+    public var scaleFactor: Double
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 帧序号（从 1 开始）。
+         */frameIndex: UInt64, 
+        /**
+         * 本帧 CPU 提交耗时（毫秒）。
+         */frameTimeMs: Double, 
+        /**
+         * 与上一帧起始的间隔（毫秒）。
+         */frameIntervalMs: Double, 
+        /**
+         * 瞬时 FPS。
+         */instantFps: Double, 
+        /**
+         * 滚动窗口平均 FPS。
+         */averageFps: Double, 
+        /**
+         * 窗口内最小 FPS。
+         */minFps: Double, 
+        /**
+         * 窗口内最大 FPS。
+         */maxFps: Double, 
+        /**
+         * 成功呈现帧数。
+         */framesPresented: UInt64, 
+        /**
+         * 表面过期/丢失次数。
+         */surfaceOutdated: UInt64, 
+        /**
+         * 表面重新配置次数。
+         */sizeReconfigures: UInt64, 
+        /**
+         * 当前表面物理宽度（像素）。
+         */width: UInt32, 
+        /**
+         * 当前表面物理高度（像素）。
+         */height: UInt32, 
+        /**
+         * 当前 DPI 缩放因子。
+         */scaleFactor: Double) {
+        self.frameIndex = frameIndex
+        self.frameTimeMs = frameTimeMs
+        self.frameIntervalMs = frameIntervalMs
+        self.instantFps = instantFps
+        self.averageFps = averageFps
+        self.minFps = minFps
+        self.maxFps = maxFps
+        self.framesPresented = framesPresented
+        self.surfaceOutdated = surfaceOutdated
+        self.sizeReconfigures = sizeReconfigures
+        self.width = width
+        self.height = height
+        self.scaleFactor = scaleFactor
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CanvasFrameStats: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCanvasFrameStats: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CanvasFrameStats {
+        return
+            try CanvasFrameStats(
+                frameIndex: FfiConverterUInt64.read(from: &buf), 
+                frameTimeMs: FfiConverterDouble.read(from: &buf), 
+                frameIntervalMs: FfiConverterDouble.read(from: &buf), 
+                instantFps: FfiConverterDouble.read(from: &buf), 
+                averageFps: FfiConverterDouble.read(from: &buf), 
+                minFps: FfiConverterDouble.read(from: &buf), 
+                maxFps: FfiConverterDouble.read(from: &buf), 
+                framesPresented: FfiConverterUInt64.read(from: &buf), 
+                surfaceOutdated: FfiConverterUInt64.read(from: &buf), 
+                sizeReconfigures: FfiConverterUInt64.read(from: &buf), 
+                width: FfiConverterUInt32.read(from: &buf), 
+                height: FfiConverterUInt32.read(from: &buf), 
+                scaleFactor: FfiConverterDouble.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CanvasFrameStats, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.frameIndex, into: &buf)
+        FfiConverterDouble.write(value.frameTimeMs, into: &buf)
+        FfiConverterDouble.write(value.frameIntervalMs, into: &buf)
+        FfiConverterDouble.write(value.instantFps, into: &buf)
+        FfiConverterDouble.write(value.averageFps, into: &buf)
+        FfiConverterDouble.write(value.minFps, into: &buf)
+        FfiConverterDouble.write(value.maxFps, into: &buf)
+        FfiConverterUInt64.write(value.framesPresented, into: &buf)
+        FfiConverterUInt64.write(value.surfaceOutdated, into: &buf)
+        FfiConverterUInt64.write(value.sizeReconfigures, into: &buf)
+        FfiConverterUInt32.write(value.width, into: &buf)
+        FfiConverterUInt32.write(value.height, into: &buf)
+        FfiConverterDouble.write(value.scaleFactor, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCanvasFrameStats_lift(_ buf: RustBuffer) throws -> CanvasFrameStats {
+    return try FfiConverterTypeCanvasFrameStats.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeCanvasFrameStats_lower(_ value: CanvasFrameStats) -> RustBuffer {
+    return FfiConverterTypeCanvasFrameStats.lower(value)
+}
+
+
+/**
+ * 画布表面信息（Swift 侧调试/状态显示用）。
+ */
+public struct CanvasInfo: Equatable, Hashable {
+    /**
+     * 适配器名称。
+     */
+    public var adapter: String
+    /**
+     * 后端名称（macOS 为 `Metal`）。
+     */
+    public var backend: String
+    /**
+     * 表面纹理格式（优先 sRGB）。
+     */
+    public var format: String
+    /**
+     * 呈现模式。
+     */
+    public var presentMode: String
+    /**
+     * Alpha 合成模式。
+     */
+    public var alphaMode: String
+    /**
+     * 表面物理宽度（像素）。
+     */
+    public var width: UInt32
+    /**
+     * 表面物理高度（像素）。
+     */
+    public var height: UInt32
+    /**
+     * 当前 DPI 缩放因子。
+     */
+    public var scaleFactor: Double
+    /**
+     * 设备最大 2D 纹理边长。
+     */
+    public var maxTextureDimension2d: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 适配器名称。
+         */adapter: String, 
+        /**
+         * 后端名称（macOS 为 `Metal`）。
+         */backend: String, 
+        /**
+         * 表面纹理格式（优先 sRGB）。
+         */format: String, 
+        /**
+         * 呈现模式。
+         */presentMode: String, 
+        /**
+         * Alpha 合成模式。
+         */alphaMode: String, 
+        /**
+         * 表面物理宽度（像素）。
+         */width: UInt32, 
+        /**
+         * 表面物理高度（像素）。
+         */height: UInt32, 
+        /**
+         * 当前 DPI 缩放因子。
+         */scaleFactor: Double, 
+        /**
+         * 设备最大 2D 纹理边长。
+         */maxTextureDimension2d: UInt32) {
+        self.adapter = adapter
+        self.backend = backend
+        self.format = format
+        self.presentMode = presentMode
+        self.alphaMode = alphaMode
+        self.width = width
+        self.height = height
+        self.scaleFactor = scaleFactor
+        self.maxTextureDimension2d = maxTextureDimension2d
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CanvasInfo: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCanvasInfo: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CanvasInfo {
+        return
+            try CanvasInfo(
+                adapter: FfiConverterString.read(from: &buf), 
+                backend: FfiConverterString.read(from: &buf), 
+                format: FfiConverterString.read(from: &buf), 
+                presentMode: FfiConverterString.read(from: &buf), 
+                alphaMode: FfiConverterString.read(from: &buf), 
+                width: FfiConverterUInt32.read(from: &buf), 
+                height: FfiConverterUInt32.read(from: &buf), 
+                scaleFactor: FfiConverterDouble.read(from: &buf), 
+                maxTextureDimension2d: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CanvasInfo, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.adapter, into: &buf)
+        FfiConverterString.write(value.backend, into: &buf)
+        FfiConverterString.write(value.format, into: &buf)
+        FfiConverterString.write(value.presentMode, into: &buf)
+        FfiConverterString.write(value.alphaMode, into: &buf)
+        FfiConverterUInt32.write(value.width, into: &buf)
+        FfiConverterUInt32.write(value.height, into: &buf)
+        FfiConverterDouble.write(value.scaleFactor, into: &buf)
+        FfiConverterUInt32.write(value.maxTextureDimension2d, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCanvasInfo_lift(_ buf: RustBuffer) throws -> CanvasInfo {
+    return try FfiConverterTypeCanvasInfo.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeCanvasInfo_lower(_ value: CanvasInfo) -> RustBuffer {
+    return FfiConverterTypeCanvasInfo.lower(value)
+}
+
+
+/**
+ * 物理像素尺寸（Swift 侧无需重复实现 DPI 换算）。
+ */
+public struct CanvasSize: Equatable, Hashable {
+    /**
+     * 物理宽度（像素）。
+     */
+    public var width: UInt32
+    /**
+     * 物理高度（像素）。
+     */
+    public var height: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 物理宽度（像素）。
+         */width: UInt32, 
+        /**
+         * 物理高度（像素）。
+         */height: UInt32) {
+        self.width = width
+        self.height = height
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CanvasSize: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCanvasSize: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CanvasSize {
+        return
+            try CanvasSize(
+                width: FfiConverterUInt32.read(from: &buf), 
+                height: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CanvasSize, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.width, into: &buf)
+        FfiConverterUInt32.write(value.height, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCanvasSize_lift(_ buf: RustBuffer) throws -> CanvasSize {
+    return try FfiConverterTypeCanvasSize.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeCanvasSize_lower(_ value: CanvasSize) -> RustBuffer {
+    return FfiConverterTypeCanvasSize.lower(value)
+}
 
 
 /**
@@ -997,6 +1641,19 @@ public func ping(delayMs: UInt64)async throws  -> PingInfo  {
             errorHandler: FfiConverterTypeFfiError_lift
         )
 }
+/**
+ * 计算视图点尺寸在给定 DPI 缩放因子下的物理像素尺寸（Retina 清晰度换算）。
+ */
+public func canvasPhysicalSize(widthPoints: Double, heightPoints: Double, scaleFactor: Double)throws  -> CanvasSize  {
+    return try  FfiConverterTypeCanvasSize_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_func_canvas_physical_size(
+        FfiConverterDouble.lower(widthPoints),
+        FfiConverterDouble.lower(heightPoints),
+        FfiConverterDouble.lower(scaleFactor),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -1022,6 +1679,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_hgis_ffi_checksum_func_ping() != 46094) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_hgis_ffi_checksum_func_canvas_physical_size() != 28087) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_hgis_ffi_checksum_method_bridge_fail() != 47497) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -1031,7 +1691,25 @@ private let initializationResult: InitializationResult = {
     if (uniffi_hgis_ffi_checksum_method_bridge_ping() != 53933) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_hgis_ffi_checksum_method_rendercanvas_info() != 26084) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_rendercanvas_render_frame() != 2263) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_rendercanvas_resize() != 32212) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_rendercanvas_set_clear_color() != 60960) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_rendercanvas_stats() != 15298) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_hgis_ffi_checksum_constructor_bridge_new() != 49807) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_constructor_rendercanvas_new() != 36536) {
         return InitializationResult.apiChecksumMismatch
     }
 

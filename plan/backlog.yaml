@@ -486,6 +486,25 @@ epics:
         deliverable: 设备/队列/表面配置、窗口尺寸与 DPI 变化、清屏、首帧呈现
         acceptance: Retina 下清晰；窗口缩放无崩溃；帧率统计可用
         verify: xcodebuild build && 手工运行 HGIS
+        status: done
+        note: >-
+          hgis-render 新增 wgpu 26（仅 metal 后端）与 canvas/stats 模块：CanvasRenderer 从 CAMetalLayer 裸指针经
+          SurfaceTargetUnsafe::CoreAnimationLayer 创建 wgpu 表面，block_on 驱动 request_adapter/request_device，
+          选择 sRGB 格式/Fifo 呈现/Opaque Alpha 并 configure；physical_size 按 round(points×scale) 计算物理像素
+          （0 尺寸钳制 1、上限按设备 max_texture_dimension_2d），resize 在物理尺寸变化时重建交换链并累计
+          size_reconfigures；render_frame 清屏 RenderPass（LoadOp::Clear）提交并 present，Surface Outdated/Lost
+          自动重建配置并重试，返回 FrameStats；FpsMeter 以 60 帧滚动窗口计算瞬时/平均/最小/最大 FPS 与 CPU 耗时及
+          呈现/过期/重配计数；validate_clear_color 校验 RGBA 0..=1；hgis-ffi 新增 RenderCanvas（new/resize/
+          set_clear_color/render_frame/info/stats）、CanvasInfo/CanvasFrameStats/CanvasSize 记录与
+          canvas_physical_size 函数并重新生成 Swift 绑定；Swift HGISKit 新增 MapCanvasView（NSView 托管
+          CAMetalLayer、backingScaleFactor→contentsScale、setFrameSize/layout/viewDidChangeBackingProperties 同步
+          resize、CADisplayLink 逐帧渲染并节流更新遥测）、MapCanvasRepresentable、CanvasTelemetry，AppShellView 地图页
+          接入画布并在状态栏显示画布物理尺寸/@scale/FPS/帧耗时/Metal 适配器与错误；Package.swift 链接 Metal/
+          QuartzCore/CoreGraphics/Foundation；新增 Rust 5 项 + FFI 2 项 + Swift 9 项测试（含离屏 CAMetalLayer 清屏
+          首帧与真实 NSWindow 多次缩放连续呈现）；手工运行 build/HGIS.app 截图确认画布清屏、状态栏 75 fps / 0.33 ms
+          / Metal · Apple M6 且无错误；xcodebuild 受本机嵌套沙箱限制沿用 SwiftPM 脚本（同 T0003）；文档
+          docs/12-wgpu画布与CAMetalLayer嵌入口径.md；cargo xtask ci 全绿（187 项 nextest）、swift test 16 项通过。
+        done_at: 2026-12-24
       - id: T0031
         title: 相机与坐标变换
         size: M

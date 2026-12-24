@@ -1,0 +1,525 @@
+//! wgpu 画布：设备/队列/表面初始化、CAMetalLayer 嵌入、清屏呈现、尺寸/DPI 变化与帧率统计（T0030）。
+//!
+//! - 表面来源：`NSView` 托管的 `CAMetalLayer` 裸指针（`SurfaceTargetUnsafe::CoreAnimationLayer`），
+//!   由 wgpu 在 Metal 后端创建并配置 `Surface`；Swift 侧仅负责创建并持有层，不参与 GPU 资源；
+//! - Retina：物理像素尺寸 = `round(points × scale_factor)`，`scale_factor` 取窗口 `backingScaleFactor`；
+//!   表面按物理像素配置（`CAMetalLayer` 的 `drawableSize` 由 wgpu 设置），保证 Retina 下 1:1 清晰；
+//! - 呈现：`get_current_texture` → 清屏 RenderPass（`LoadOp::Clear`）→ 提交 → `present`；
+//!   表面 `Outdated/Lost` 时自动重建表面配置并重试一次（窗口缩放/屏幕切换无崩溃）；
+//! - 帧率统计：[`crate::stats::FpsMeter`] 以帧起始时间计算滚动窗口 FPS（瞬时/平均/最小/最大）与 CPU 耗时，
+//!   并计数已呈现帧、表面过期与重建次数。
+
+use std::ffi::c_void;
+use std::future::Future;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread::{self, Thread};
+use std::time::Instant;
+
+use hgis_core::{HgisError, Result};
+
+use crate::stats::{FpsMeter, FrameStats};
+
+/// 默认清屏颜色（深蓝灰，不透明）。
+pub const DEFAULT_CLEAR_COLOR: [f64; 4] = [0.075, 0.11, 0.16, 1.0];
+
+/// 画布表面信息快照。
+#[derive(Debug, Clone, PartialEq)]
+pub struct SurfaceInfo {
+    /// 适配器名称（如 `Apple M3 Pro`）。
+    pub adapter_name: String,
+    /// 后端名称（macOS 下为 `Metal`）。
+    pub backend: String,
+    /// 表面纹理格式（优先 sRGB，如 `Bgra8UnormSrgb`）。
+    pub format: String,
+    /// 呈现模式（`Fifo` 垂直同步）。
+    pub present_mode: String,
+    /// Alpha 合成模式（如 `Opaque`）。
+    pub alpha_mode: String,
+    /// 表面物理宽度（像素）。
+    pub width: u32,
+    /// 表面物理高度（像素）。
+    pub height: u32,
+    /// 当前 DPI 缩放因子（Retina 为 2.0）。
+    pub scale_factor: f64,
+    /// 设备最大 2D 纹理边长。
+    pub max_texture_dimension_2d: u32,
+}
+
+/// 计算表面物理像素尺寸：`round(points × scale_factor)`，最小 1 像素，上界饱和到 `u32::MAX`。
+///
+/// `scale_factor` 必须为有限正数；`points` 必须为有限非负数（0 尺寸被钳制为 1 像素，避免表面配置失败）。
+pub fn physical_size(
+    width_points: f64,
+    height_points: f64,
+    scale_factor: f64,
+) -> Result<(u32, u32)> {
+    if !width_points.is_finite()
+        || !height_points.is_finite()
+        || !scale_factor.is_finite()
+        || width_points < 0.0
+        || height_points < 0.0
+        || scale_factor <= 0.0
+    {
+        return Err(HgisError::InvalidInput(format!(
+            "画布尺寸或缩放因子无效: {width_points}×{height_points} @{scale_factor}"
+        )));
+    }
+    let convert = |points: f64| -> u32 {
+        let physical = (points * scale_factor).round();
+        if !physical.is_finite() || physical < 1.0 {
+            1
+        } else if physical > f64::from(u32::MAX) {
+            u32::MAX
+        } else {
+            physical as u32
+        }
+    };
+    Ok((convert(width_points), convert(height_points)))
+}
+
+/// 校验并转换清屏颜色（四个分量须为 0..=1 的有限数）。
+pub fn validate_clear_color(r: f64, g: f64, b: f64, a: f64) -> Result<wgpu::Color> {
+    for (name, value) in [("r", r), ("g", g), ("b", b), ("a", a)] {
+        if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+            return Err(HgisError::InvalidInput(format!(
+                "清屏颜色分量 {name} 必须在 0..=1 之间且有限，实际 {value}"
+            )));
+        }
+    }
+    Ok(wgpu::Color { r, g, b, a })
+}
+
+fn map_surface_error(err: wgpu::SurfaceError) -> HgisError {
+    match err {
+        wgpu::SurfaceError::Timeout => {
+            HgisError::Internal("获取表面纹理超时（Timeout）".to_string())
+        }
+        wgpu::SurfaceError::Outdated => HgisError::Internal("表面已过期（Outdated）".to_string()),
+        wgpu::SurfaceError::Lost => HgisError::Internal("表面已丢失（Lost）".to_string()),
+        wgpu::SurfaceError::OutOfMemory => {
+            HgisError::Internal("表面内存不足（OutOfMemory）".to_string())
+        }
+        other => HgisError::Internal(format!("表面错误: {other:?}")),
+    }
+}
+
+struct ThreadWaker {
+    thread: Thread,
+    notified: AtomicBool,
+}
+
+impl Wake for ThreadWaker {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.notified.store(true, AtomicOrdering::SeqCst);
+        self.thread.unpark();
+    }
+}
+
+fn block_on<F: Future>(future: F) -> F::Output {
+    let state = Arc::new(ThreadWaker {
+        thread: thread::current(),
+        notified: AtomicBool::new(false),
+    });
+    let waker = Waker::from(Arc::clone(&state));
+    let mut context = Context::from_waker(&waker);
+    let mut future = std::pin::pin!(future);
+    loop {
+        match future.as_mut().poll(&mut context) {
+            Poll::Ready(output) => return output,
+            Poll::Pending => {
+                while !state.notified.swap(false, AtomicOrdering::SeqCst) {
+                    thread::park();
+                }
+            }
+        }
+    }
+}
+
+/// wgpu 画布渲染器（持有实例、表面、适配器、设备、队列与配置）。
+pub struct CanvasRenderer {
+    surface: wgpu::Surface<'static>,
+    adapter: wgpu::Adapter,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    config: wgpu::SurfaceConfiguration,
+    clear_color: wgpu::Color,
+    scale_factor: f64,
+    meter: FpsMeter,
+    last_stats: FrameStats,
+    adapter_name: String,
+    backend: String,
+    max_texture_dimension_2d: u32,
+}
+
+impl std::fmt::Debug for CanvasRenderer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CanvasRenderer")
+            .field("adapter", &self.adapter_name)
+            .field("backend", &self.backend)
+            .field("format", &self.config.format)
+            .field("size", &(self.config.width, self.config.height))
+            .field("scale_factor", &self.scale_factor)
+            .finish()
+    }
+}
+
+impl CanvasRenderer {
+    /// 由 `CAMetalLayer` 裸指针初始化 wgpu 画布。
+    ///
+    /// `layer` 必须指向有效的 `CAMetalLayer` 且在 [`CanvasRenderer`] 生命周期内保持存活；
+    /// `width_points`/`height_points` 为视图点尺寸，`scale_factor` 为 Retina 缩放因子。
+    ///
+    /// # Safety
+    ///
+    /// 调用方需保证 `layer` 为有效的 `CAMetalLayer` 对象指针。
+    pub unsafe fn new(
+        layer: *mut c_void,
+        width_points: f64,
+        height_points: f64,
+        scale_factor: f64,
+    ) -> Result<Self> {
+        if layer.is_null() {
+            return Err(HgisError::InvalidInput("CAMetalLayer 句柄为空".to_string()));
+        }
+        let (mut width, mut height) = physical_size(width_points, height_points, scale_factor)?;
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::METAL,
+            ..Default::default()
+        });
+        let surface = unsafe {
+            instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer))
+        }
+        .map_err(|err| {
+            HgisError::Unsupported(format!("无法从 CAMetalLayer 创建 wgpu 表面: {err}"))
+        })?;
+        let adapter = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: Some(&surface),
+        }))
+        .map_err(|err| {
+            HgisError::Unsupported(format!("没有可用于画布表面的 Metal 适配器: {err}"))
+        })?;
+        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("hgis.canvas.device"),
+            required_features: wgpu::Features::empty(),
+            required_limits: wgpu::Limits::default(),
+            memory_hints: wgpu::MemoryHints::Performance,
+            trace: wgpu::Trace::Off,
+        }))
+        .map_err(|err| HgisError::Internal(format!("请求 wgpu 设备失败: {err}")))?;
+
+        let limits = adapter.limits();
+        let max_dimension = limits.max_texture_dimension_2d.max(1);
+        width = width.min(max_dimension);
+        height = height.min(max_dimension);
+
+        let capabilities = surface.get_capabilities(&adapter);
+        let format = capabilities
+            .formats
+            .iter()
+            .copied()
+            .find(wgpu::TextureFormat::is_srgb)
+            .or_else(|| capabilities.formats.first().copied())
+            .ok_or_else(|| HgisError::Unsupported("画布表面不支持任何纹理格式".to_string()))?;
+        let present_mode = if capabilities
+            .present_modes
+            .contains(&wgpu::PresentMode::Fifo)
+        {
+            wgpu::PresentMode::Fifo
+        } else {
+            capabilities
+                .present_modes
+                .first()
+                .copied()
+                .unwrap_or(wgpu::PresentMode::Fifo)
+        };
+        let alpha_mode = if capabilities
+            .alpha_modes
+            .contains(&wgpu::CompositeAlphaMode::Opaque)
+        {
+            wgpu::CompositeAlphaMode::Opaque
+        } else {
+            capabilities
+                .alpha_modes
+                .first()
+                .copied()
+                .unwrap_or(wgpu::CompositeAlphaMode::Auto)
+        };
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            width,
+            height,
+            present_mode,
+            desired_maximum_frame_latency: 2,
+            alpha_mode,
+            view_formats: Vec::new(),
+        };
+        surface.configure(&device, &config);
+        let adapter_info = adapter.get_info();
+        let clear_color = validate_clear_color(
+            DEFAULT_CLEAR_COLOR[0],
+            DEFAULT_CLEAR_COLOR[1],
+            DEFAULT_CLEAR_COLOR[2],
+            DEFAULT_CLEAR_COLOR[3],
+        )?;
+        let last_stats = FrameStats {
+            frame_index: 0,
+            frame_time_ms: 0.0,
+            frame_interval_ms: 0.0,
+            instant_fps: 0.0,
+            average_fps: 0.0,
+            min_fps: 0.0,
+            max_fps: 0.0,
+            frames_presented: 0,
+            surface_outdated: 0,
+            size_reconfigures: 0,
+            width,
+            height,
+            scale_factor,
+        };
+        Ok(Self {
+            surface,
+            adapter,
+            device,
+            queue,
+            config,
+            clear_color,
+            scale_factor,
+            meter: FpsMeter::new(),
+            last_stats,
+            adapter_name: adapter_info.name,
+            backend: format!("{:?}", adapter_info.backend),
+            max_texture_dimension_2d: max_dimension,
+        })
+    }
+
+    fn reconfigure(&mut self) {
+        self.surface.configure(&self.device, &self.config);
+        self.meter.note_reconfigure();
+    }
+
+    /// 更新视图点尺寸或 DPI 缩放因子；物理尺寸变化时重新配置表面（尺寸不变时仅更新缩放因子）。
+    pub fn resize(
+        &mut self,
+        width_points: f64,
+        height_points: f64,
+        scale_factor: f64,
+    ) -> Result<SurfaceInfo> {
+        let (width, height) = physical_size(width_points, height_points, scale_factor)?;
+        let width = width.min(self.max_texture_dimension_2d);
+        let height = height.min(self.max_texture_dimension_2d);
+        self.scale_factor = scale_factor;
+        if width != self.config.width || height != self.config.height {
+            self.config.width = width;
+            self.config.height = height;
+            self.reconfigure();
+        }
+        Ok(self.surface_info())
+    }
+
+    /// 设置清屏颜色（RGBA，各分量 0..=1）。
+    pub fn set_clear_color(&mut self, r: f64, g: f64, b: f64, a: f64) -> Result<()> {
+        self.clear_color = validate_clear_color(r, g, b, a)?;
+        Ok(())
+    }
+
+    /// 清屏颜色（RGBA）。
+    pub fn clear_color(&self) -> [f64; 4] {
+        [
+            self.clear_color.r,
+            self.clear_color.g,
+            self.clear_color.b,
+            self.clear_color.a,
+        ]
+    }
+
+    /// 渲染并呈现一帧（清屏），返回本帧统计。
+    pub fn render_frame(&mut self) -> Result<FrameStats> {
+        let start = Instant::now();
+        let frame = match self.surface.get_current_texture() {
+            Ok(frame) => frame,
+            Err(wgpu::SurfaceError::Outdated | wgpu::SurfaceError::Lost) => {
+                // 窗口缩放/屏幕切换后旧交换链可能过期：重建配置并重试一次
+                self.meter.note_outdated();
+                self.reconfigure();
+                match self.surface.get_current_texture() {
+                    Ok(frame) => frame,
+                    Err(wgpu::SurfaceError::Outdated | wgpu::SurfaceError::Lost) => {
+                        self.meter.note_outdated();
+                        self.reconfigure();
+                        self.surface
+                            .get_current_texture()
+                            .map_err(map_surface_error)?
+                    }
+                    Err(err) => return Err(map_surface_error(err)),
+                }
+            }
+            Err(err) => return Err(map_surface_error(err)),
+        };
+        let view = frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("hgis.canvas.clear"),
+            });
+        {
+            let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("hgis.canvas.clear-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(self.clear_color),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+        }
+        self.queue.submit(Some(encoder.finish()));
+        frame.present();
+
+        let cpu_time = start.elapsed();
+        self.meter.note_presented();
+        let timing = self.meter.record_frame(start, cpu_time);
+        let stats = FrameStats {
+            frame_index: timing.frame_index,
+            frame_time_ms: timing.frame_time_ms,
+            frame_interval_ms: timing.frame_interval_ms,
+            instant_fps: timing.instant_fps,
+            average_fps: timing.average_fps,
+            min_fps: timing.min_fps,
+            max_fps: timing.max_fps,
+            frames_presented: self.meter.frames_presented(),
+            surface_outdated: self.meter.surface_outdated(),
+            size_reconfigures: self.meter.size_reconfigures(),
+            width: self.config.width,
+            height: self.config.height,
+            scale_factor: self.scale_factor,
+        };
+        self.last_stats = stats;
+        Ok(stats)
+    }
+
+    /// 最近一次成功呈现的帧统计（尚未渲染时为零值统计）。
+    pub fn stats(&self) -> FrameStats {
+        let mut stats = self.last_stats;
+        stats.width = self.config.width;
+        stats.height = self.config.height;
+        stats.scale_factor = self.scale_factor;
+        stats
+    }
+
+    /// 表面与设备信息。
+    pub fn surface_info(&self) -> SurfaceInfo {
+        SurfaceInfo {
+            adapter_name: self.adapter_name.clone(),
+            backend: self.backend.clone(),
+            format: format!("{:?}", self.config.format),
+            present_mode: format!("{:?}", self.config.present_mode),
+            alpha_mode: format!("{:?}", self.config.alpha_mode),
+            width: self.config.width,
+            height: self.config.height,
+            scale_factor: self.scale_factor,
+            max_texture_dimension_2d: self.max_texture_dimension_2d,
+        }
+    }
+
+    /// 当前表面物理尺寸（像素）。
+    pub fn size(&self) -> (u32, u32) {
+        (self.config.width, self.config.height)
+    }
+
+    /// 当前 DPI 缩放因子。
+    pub fn scale_factor(&self) -> f64 {
+        self.scale_factor
+    }
+
+    /// 适配器引用（供后续渲染管线使用）。
+    pub fn adapter(&self) -> &wgpu::Adapter {
+        &self.adapter
+    }
+
+    /// 设备引用。
+    pub fn device(&self) -> &wgpu::Device {
+        &self.device
+    }
+
+    /// 队列引用。
+    pub fn queue(&self) -> &wgpu::Queue {
+        &self.queue
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canvas_physical_size_retina_and_validation() {
+        assert_eq!(physical_size(800.0, 600.0, 1.0).expect("1x"), (800, 600));
+        assert_eq!(
+            physical_size(800.0, 600.0, 2.0).expect("2x Retina"),
+            (1600, 1200)
+        );
+        assert_eq!(physical_size(101.0, 50.5, 1.5).expect("1.5x"), (152, 76));
+        // 0 尺寸被钳制为 1 像素
+        assert_eq!(physical_size(0.0, 0.0, 2.0).expect("零尺寸"), (1, 1));
+        assert_eq!(physical_size(0.2, 0.2, 1.0).expect("亚像素"), (1, 1));
+        // 极大值饱和
+        assert_eq!(
+            physical_size(1.0e20, 1.0, 1.0).expect("极大值"),
+            (u32::MAX, 1)
+        );
+
+        assert!(physical_size(f64::NAN, 1.0, 1.0).is_err());
+        assert!(physical_size(1.0, f64::INFINITY, 1.0).is_err());
+        assert!(physical_size(-1.0, 1.0, 1.0).is_err());
+        assert!(physical_size(1.0, 1.0, 0.0).is_err());
+        assert!(physical_size(1.0, 1.0, -2.0).is_err());
+        assert!(physical_size(1.0, 1.0, f64::NAN).is_err());
+    }
+
+    #[test]
+    fn canvas_clear_color_validation() {
+        let color = validate_clear_color(0.1, 0.2, 0.3, 1.0).expect("有效颜色");
+        assert!((color.r - 0.1).abs() < 1e-12);
+        assert!((color.g - 0.2).abs() < 1e-12);
+        assert!((color.b - 0.3).abs() < 1e-12);
+        assert!((color.a - 1.0).abs() < 1e-12);
+        let default_color = validate_clear_color(
+            DEFAULT_CLEAR_COLOR[0],
+            DEFAULT_CLEAR_COLOR[1],
+            DEFAULT_CLEAR_COLOR[2],
+            DEFAULT_CLEAR_COLOR[3],
+        )
+        .expect("默认颜色有效");
+        assert_eq!(default_color.a, 1.0);
+
+        for (r, g, b, a) in [
+            (-0.1, 0.0, 0.0, 1.0),
+            (1.1, 0.0, 0.0, 1.0),
+            (0.0, f64::NAN, 0.0, 1.0),
+            (0.0, 0.0, f64::INFINITY, 1.0),
+            (0.0, 0.0, 0.0, -1.0),
+        ] {
+            assert!(
+                validate_clear_color(r, g, b, a).is_err(),
+                "应拒绝 {r},{g},{b},{a}"
+            );
+        }
+    }
+}

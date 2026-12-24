@@ -41,7 +41,7 @@ public enum SidebarItem: String, CaseIterable, Identifiable, Hashable, Sendable 
 
     public var placeholder: String {
         switch self {
-        case .map: "地图画布将在 T0030 接入 Metal 渲染"
+        case .map: "地图画布（wgpu / Metal）"
         case .catalog: "目录窗格将在 T0051 实现"
         case .toolbox: "工具箱将在 T2025 实现"
         case .table: "属性表将在 T1040 实现"
@@ -52,6 +52,7 @@ public enum SidebarItem: String, CaseIterable, Identifiable, Hashable, Sendable 
 /// 应用主壳：原生侧边栏（磨砂）+ 内容区 + 底部状态栏。
 public struct AppShellView: View {
     @State private var selection: SidebarItem? = .map
+    @StateObject private var telemetry = CanvasTelemetry()
 
     public init() {}
 
@@ -71,14 +72,14 @@ public struct AppShellView: View {
                 Group {
                     switch selection ?? .map {
                     case .map:
-                        MapCanvasPlaceholder()
+                        MapCanvasRepresentable(telemetry: telemetry)
                     default:
                         ContentPlaceholder(item: selection ?? .map)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
-                StatusBar()
+                StatusBar(telemetry: telemetry)
             }
         }
         .navigationTitle(AppInfo.name)
@@ -112,28 +113,6 @@ struct SidebarFooter: View {
     }
 }
 
-struct MapCanvasPlaceholder: View {
-    var body: some View {
-        ZStack {
-            Color(nsColor: .underPageBackgroundColor)
-            VStack(spacing: 14) {
-                Image(systemName: "map")
-                    .font(.system(size: 44, weight: .regular))
-                    .foregroundStyle(.tertiary)
-                Text("还没有打开数据")
-                    .font(.title3.weight(.medium))
-                Text("把 Shapefile、GeoPackage、GeoJSON 或 GeoTIFF 拖到窗口里")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                Text("数据打开与 Metal 画布将在 T0030 / T0053 接入")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(40)
-        }
-    }
-}
-
 struct ContentPlaceholder: View {
     let item: SidebarItem
 
@@ -156,14 +135,34 @@ struct ContentPlaceholder: View {
 }
 
 struct StatusBar: View {
+    @ObservedObject var telemetry: CanvasTelemetry
+
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 14) {
             Text("CRS: 未设置")
             Text("比例尺: —")
             Text("坐标: —")
+            if telemetry.width > 0, telemetry.height > 0 {
+                Text("画布: \(telemetry.width)×\(telemetry.height) @\(String(format: "%.1fx", telemetry.scaleFactor))")
+            }
+            if telemetry.isRendering {
+                Text(String(format: "%.1f fps", telemetry.averageFPS))
+                    .monospacedDigit()
+                Text(String(format: "帧 %.2f ms", telemetry.frameTimeMS))
+                    .monospacedDigit()
+            } else {
+                Text("GPU: —")
+            }
+            if let error = telemetry.errorMessage {
+                Text("渲染错误: \(error)")
+                    .foregroundStyle(.red)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
             Spacer()
-            Text("就绪")
-                .foregroundStyle(.secondary)
+            Text(telemetry.adapter.isEmpty ? "就绪" : "\(telemetry.backend) · \(telemetry.adapter)")
+                .lineLimit(1)
+                .truncationMode(.middle)
         }
         .font(.caption)
         .foregroundStyle(.secondary)

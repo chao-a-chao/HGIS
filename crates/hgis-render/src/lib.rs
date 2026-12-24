@@ -1,6 +1,18 @@
 //! L3 · 渲染领域层：场景编译、LOD 瓦片、wgpu/Metal 渲染、DisplayList。
 //!
 //! 分层规则：只允许依赖 L0–L3（同层仅允许 `hgis-render -> hgis-map`）。
+//!
+//! 模块：
+//! - [`canvas`]：wgpu/Metal 画布（`CAMetalLayer` 表面、清屏呈现、尺寸/DPI 变化、帧统计）；
+//! - [`stats`]：不依赖 GPU 的帧率计时器与统计快照。
+
+pub mod canvas;
+pub mod stats;
+
+pub use canvas::{
+    CanvasRenderer, DEFAULT_CLEAR_COLOR, SurfaceInfo, physical_size, validate_clear_color,
+};
+pub use stats::{FPS_WINDOW, FpsMeter, FrameStats, FrameTiming};
 
 /// 本 crate 在分层架构中的层级（L3）。
 pub const LAYER: u8 = 3;

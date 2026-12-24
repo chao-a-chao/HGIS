@@ -34,6 +34,10 @@ let package = Package(
             path: "Sources/HGISFFI",
             linkerSettings: [
                 .unsafeFlags(["-L", ffiLibDir, "-lhgis_ffi"]),
+                .linkedFramework("Metal"),
+                .linkedFramework("QuartzCore"),
+                .linkedFramework("CoreGraphics"),
+                .linkedFramework("Foundation"),
             ]
         ),
         .target(

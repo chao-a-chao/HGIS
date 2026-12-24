@@ -10,3 +10,4 @@ hgis-core.workspace = true
 hgis-geom.workspace = true
 hgis-data.workspace = true
 hgis-map.workspace = true
+wgpu = { version = "26", default-features = false, features = ["metal", "std", "wgsl", "parking_lot"] }
