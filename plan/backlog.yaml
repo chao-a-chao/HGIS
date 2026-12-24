@@ -312,6 +312,24 @@ epics:
         deliverable: .shp/.dbf/.shx/.prj/.cpg 解析；GBK/UTF-8 探测；Z/M；脏数据容错；loss notice
         acceptance: 黄金脏数据集全部可读；属性/几何/编码与参考结果一致；不崩溃
         verify: cargo test -p hgis-data shp
+        status: done
+        note: >-
+          新增 shp 模块（shape/dbf/encoding/prj/loss/provider）与 docs/05-Shapefile读取口径.md：.shp 解析
+          Null/Point/PolyLine/Polygon/MultiPoint 及全部 Z/M 变体（Z/M 解析校验后降级二维并汇总 DroppedZM，
+          MultiPatch 不支持置空并通知），单/多几何按全层记录自适应提升为 MultiLineString/MultiPolygon，
+          环按有向面积识别外环/洞环并按外包框+射线法归属（未闭合自动闭合、全逆时针按外环、孤立洞环独立成面、
+          分片偏移裁剪修复均记录 GeometryRepair）；.shx 索引解析与一致性校验；.dbf 解析 C/N/F/L/D/I/B/O/Y
+          字段（日期转 YYYY-MM-DD、空白/非法/溢出置空并记录 InvalidDate/InvalidFieldValue/NumericOverflow、
+          不支持类型按文本并记录 UnsupportedFieldType、删除记录跳过并汇总 DeletedRecord、字段名清洗重命名）；
+          编码探测优先级 覆盖 > .cpg > LDID > UTF-8 嗅探 > GBK 嗅探 > Windows-1252 回退（encoding_rs）；
+          .prj 经 Crs::parse_prj 解析并归一化 EPSG（含无 AUTHORITY 的 ESRI WKT 常见地理坐标系识别）；
+          脏数据容错（记录截断、记录头非法、文件长度/版本异常、SHP/DBF 记录数不一致按大者对齐、SHX 损坏、
+          DBF 头部/记录截断、非法 .prj、缺少 .shp/.dbf/.shx/.prj 均不 panic 并以 LossNotice 暴露）；
+          ShapefileProvider 接入 DataProvider（bbox/谓词/字段裁剪/limit 下推、取消、进度）；新增 9 项 shp 测试
+          （全字段类型与元数据、GBK/UTF-8/覆盖编码探测、环与洞及多面、线/Z/M、脏数据截断与缺件、几何修复与
+          字段重命名、DBF 值与头部错误、Provider 扫描下推、基础路径与大小写不敏感发现）；cargo xtask ci 全绿
+          （138 项 nextest）。
+        done_at: 2026-12-24
       - id: T0023
         title: GeoPackage 读取
         size: L

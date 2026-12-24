@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+encoding_rs = "0.8"
 futures-core = "0.3"
 hgis-core.workspace = true
 hgis-geom.workspace = true

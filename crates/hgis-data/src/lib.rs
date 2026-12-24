@@ -5,6 +5,7 @@
 pub mod error;
 pub mod model;
 pub mod provider;
+pub mod shp;
 
 pub use error::{DataError, Result};
 pub use model::{

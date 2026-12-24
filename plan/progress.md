@@ -1,24 +1,24 @@
 # HGIS 进度看板
 
 > 本文件由 `ruby plan/tools/plan.rb board` 从 `plan/backlog.yaml` 生成，请勿手工编辑。
-> 最近生成：2026-12-24 10:10（Asia/Shanghai）
+> 最近生成：2026-12-24 10:17（Asia/Shanghai）
 
 ## 总进度
 
 | 指标 | 数值 |
 | --- | --- |
 | 任务总数 | 193 |
-| 已完成 | 15（7.8%） |
+| 已完成 | 16（8.3%） |
 | 进行中 | 0 |
 | 待验收 | 0 |
 | 阻塞 | 0 |
-| 当前可执行 | 11 |
+| 当前可执行 | 12 |
 
 ## 分阶段进度
 
 | 阶段 | 名称 | 总数 | 完成 | 进行中 | 阻塞 | 待验收 | 完成率 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P0 | 底座打通 | 43 | 15 | 0 | 0 | 0 | 34.9% |
+| P0 | 底座打通 | 43 | 16 | 0 | 0 | 0 | 37.2% |
 | P1 | 制图 MVP | 57 | 0 | 0 | 0 | 0 | 0.0% |
 | P2 | 编辑 + 核心地理处理 | 45 | 0 | 0 | 0 | 0 | 0.0% |
 | P3 | 扩展模块全量 | 28 | 0 | 0 | 0 | 0 | 0.0% |
@@ -28,7 +28,6 @@
 
 | ID | 阶段 | 任务 | 大小 | 验证 |
 | --- | --- | --- | --- | --- |
-| T0022 | P0 | Shapefile 读取 | L | `cargo test -p hgis-data shp` |
 | T0023 | P0 | GeoPackage 读取 | L | `cargo test -p hgis-data gpkg` |
 | T0024 | P0 | GeoJSON 与 CSV 流式读取 | M | `cargo test -p hgis-data geojson csv` |
 | T0025 | P0 | GeoTIFF 读取与概览金字塔 | L | `cargo test -p hgis-data raster` |
@@ -38,10 +37,13 @@
 | T0030 | P0 | wgpu 初始化与 NSView/CAMetalLayer 嵌入 | L | `xcodebuild build && 手工运行 HGIS` |
 | T0040 | P0 | Session/Project 模型与事件 | M | `cargo test -p hgis-engine session` |
 | T0050 | P0 | 主窗口与停靠系统 | M | `xcodebuild test + 手工验收` |
+| T0062 | P0 | 脏数据回归集 | M | `cargo test -p hgis-data dirty` |
+| T1090 | P1 | Shapefile 写出 | M | `cargo test -p hgis-data shp_write` |
 | T2070 | P2 | 嵌入 CPython 3.12 | L | `cargo test -p hgis-python embed` |
 
 ## 最近完成
 
+- T0022 Shapefile 读取（2026-12-24）
 - T0021 DataProvider 抽象与扫描接口（2026-12-24）
 - T0020 GeoArrow 要素模型与 FeatureCollection（2026-12-24）
 - T0015 中国坐标系测试集与校验（2026-12-24）
@@ -62,7 +64,7 @@
 
 - **E00 工程与协作底座**：7/7
 - **E01 几何与坐标**：6/6
-- **E02 数据层 MVP**：2/9
+- **E02 数据层 MVP**：3/9
 - **E03 渲染底座**：0/8
 - **E04 引擎与桥接**：0/4
 - **E05 应用壳 MVP**：0/5

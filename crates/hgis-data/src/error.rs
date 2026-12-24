@@ -20,10 +20,20 @@ pub enum DataError {
     InvalidFilter(String),
     #[error("扫描请求无效: {0}")]
     InvalidRequest(String),
+    #[error("Shapefile 无效: {0}")]
+    InvalidShapefile(String),
+    #[error("I/O 错误: {0}")]
+    Io(String),
     #[error("操作已取消")]
     Cancelled,
     #[error("几何错误: {0}")]
     Geom(#[from] GeomError),
+}
+
+impl From<std::io::Error> for DataError {
+    fn from(err: std::io::Error) -> Self {
+        Self::Io(err.to_string())
+    }
 }
 
 impl From<DataError> for HgisError {
