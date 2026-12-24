@@ -32,6 +32,7 @@
 | [docs/14-开源许可证与治理方案.md](docs/14-开源许可证与治理方案.md) | 许可证方案（源码开放/非商业 + 商业双许可）、贡献审核机制、赞助与商业授权边界 |
 | [docs/15-新人贡献指南.md](docs/15-新人贡献指南.md) | 从 0 到第一个 PR：环境准备、仓库地图、最小验证命令、常见问题 FAQ |
 | [docs/16-GitHub社区配置与Good-First-Issues.md](docs/16-GitHub社区配置与Good-First-Issues.md) | 标签体系、Project 看板、12 个入门任务清单与 Issue 正文模板 |
+| [docs/17-可扩展架构与长期演进规划.md](docs/17-可扩展架构与长期演进规划.md) | 可扩展架构设计、9 个稳定端口、扩展点矩阵、P0–P4 演进路线与治理门禁 |
 | [plan/backlog.yaml](plan/backlog.yaml) | 机器可读任务清单（唯一事实来源，含 deliverable / acceptance / verify / deps / status） |
 | [plan/progress.md](plan/progress.md) | 进度看板（由 `ruby plan/tools/plan.rb board` 生成） |
 | [plan/automation-prompt.md](plan/automation-prompt.md) | 定时任务提示词与细化模式说明 |
