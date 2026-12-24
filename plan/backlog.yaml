@@ -242,6 +242,18 @@ epics:
         deliverable: CGCS2000 3°/6° 带、带号/中央经线、1954/1980、地方坐标样例与断言
         acceptance: 全部样例通过；带号自动识别正确；文档记录口径
         verify: cargo test -p hgis-geom --test china_crs
+        status: done
+        note: >-
+          新增 china 模块（hgis-geom，proj 特性下）：ChinaDatum（CGCS2000 4490/GRS80、Beijing 1954 4214/krass、
+          Xian 1980 4610/IAU76，含椭球与 PROJ ellps）、GaussKrugerBand（3°/6° 带：经度↔带号↔中央经线、东坐标带号自动识别
+          zone_from_easting/strip_zone_number/false_easting）、gauss_kruger_epsg 与 GaussKrugerZone（3 基准 × 6°/3° × 带号/中央经线版
+          共 192 个标准 EPSG 代码双向映射与 Crs 识别）、LocalGaussKruger（地方独立坐标系 PROJ 串与 standard_zone 判定）、
+          SevenParameter（+towgs84 七参数）；新增 tests/china_crs.rs 8 项测试（CGCS2000 3°/6° 带号与中央经线版坐标断言、
+          192 个 EPSG 名称与识别逐一核对、1954/1980 6°/3° 样例、带号自动识别与边界口径、基准变换口径（1954/1980→4490 与
+          4490↔4326 为 ballpark 警告；七参数到 4326 为非 ballpark 并产生约 87 m 平移；地方坐标系无警告）、非法输入错误）；
+          新增 docs/04-中国坐标系口径.md（基准/椭球、分带规则与边界、EPSG 映射表、东偏移与带号识别口径、PROJ 基准变换口径、
+          地方坐标系、样例表、API 速查）；cargo xtask ci 全绿（97 项 nextest）。
+        done_at: 2026-12-24
 
   - id: E02
     phase: P0

@@ -6,6 +6,8 @@
 //! `Multi*`、[`Geometry`]）、外包矩形 [`Extent`]、单位换算 [`units`] 与
 //! GeoArrow 互转占位 [`geoarrow`]。
 
+#[cfg(feature = "proj")]
+pub mod china;
 pub mod coord;
 #[cfg(feature = "proj")]
 pub mod crs;
@@ -20,6 +22,11 @@ pub mod proj;
 pub mod transform;
 pub mod units;
 
+#[cfg(feature = "proj")]
+pub use china::{
+    ChinaDatum, GaussKrugerBand, GaussKrugerZone, LocalGaussKruger, SevenParameter,
+    gauss_kruger_epsg, normalize_zone_easting,
+};
 pub use coord::Coord;
 #[cfg(feature = "proj")]
 pub use crs::{Crs, CrsDialect, CrsKind};
