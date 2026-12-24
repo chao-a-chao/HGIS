@@ -386,6 +386,23 @@ epics:
         deliverable: 瓦片读取、地理变换、NoData、波段、概览生成与缓存、COG Range 占位
         acceptance: 大图按视口只读所需瓦片；概览命中；nodata 正确
         verify: cargo test -p hgis-data raster
+        status: done
+        note: >-
+          新增 raster 模块（mod.rs 公共类型、geotiff.rs、overview.rs、range.rs、tests.rs）与
+          DataError::InvalidRaster/UnsupportedRaster，引入已缓存 tiff 0.11 解码经典 TIFF/BigTIFF：
+          GeoTransform 仿射变换（GDAL 六参数、pixel/world 互转、extent、斜切、默认像素变换）与
+          ModelTransformation > PixelScale+Tiepoint 解析优先级、GeoKeyDirectory 的 GTRasterType(PixelIsPoint
+          半像素平移)/ProjectedCSType/GeographicType→EPSG、GDAL_NODATA（含 nan）、NewSubfileType 与尺寸识别内嵌概览；
+          支持 8/16/32/64 位样本映射与 1/3/4 波段、条带/瓦片分块、平面存储（PlanarConfiguration=2）、按窗口只解码
+          相交块并拼装、LRU 瓦片缓存（默认 64MiB，可调容量/清空，TileCacheStats 统计命中/未命中/淘汰）；
+          RasterView 按 need=max(base_px*输出尺寸/范围跨度) 选最小满足 scale 的层级（概览命中）并计算裁剪窗口；
+          ensure_overviews 支持 Nearest/Average 重采样、factor/min_size/max_levels 选项、逐层 2×2 均值与 NoData 跳过、
+          .hgisovr 缓存写入/读取/指纹（长度+修改时间+头部 4KB FNV-1a+基础层特征）失效重建、关闭缓存时内存概览；
+          ByteRangeSource 抽象（FileRangeSource 定位读取、RangeReader 适配 Read+Seek、HttpRangeSource COG Range 占位
+          返回 UnsupportedRaster）；新增 9 项测试（地理变换、标签/CRS/NoData/多波段、矩阵与 PixelIsPoint、瓦片按需与
+          LRU 缓存、平面/浮点 NaN NoData、内嵌概览与视口选层、概览生成与缓存复用/失效、最近邻/内存/选项、范围源与
+          错误路径）；文档 docs/08-GeoTIFF与栅格读取口径.md；cargo xtask ci 全绿（168 项 nextest）。
+        done_at: 2026-12-24
       - id: T0026
         title: GDAL 兼容层打包与 FileGDB 读取
         size: L

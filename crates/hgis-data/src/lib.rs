@@ -8,6 +8,7 @@ pub mod geojson;
 pub mod gpkg;
 pub mod model;
 pub mod provider;
+pub mod raster;
 pub mod shp;
 
 pub use csv::{CsvEncoding, CsvLayer, CsvOptions, CsvProvider, read_csv, read_csv_with};
@@ -26,6 +27,12 @@ pub use provider::{
     BoxStream, CompareOp, DataProvider, FeatureBatch, InMemoryProvider, Predicate,
     ProgressCallback, PushdownPlan, ScanFilter, ScanProgress, ScanRequest, ScanStats,
     StreamScanPlan, StreamScanStats,
+};
+pub use raster::{
+    ByteRangeSource, ChunkKind, ChunkLayout, DEFAULT_TILE_CACHE_BYTES, FileRangeSource, GeoTiff,
+    GeoTransform, HttpRangeSource, OverviewInfo, OverviewLevelSummary, OverviewOptions,
+    RangeReader, RasterData, RasterDataType, RasterLevelInfo, RasterTile, RasterView, RasterWindow,
+    Resampling, TileCacheStats,
 };
 
 /// 本 crate 在分层架构中的层级（L2）。

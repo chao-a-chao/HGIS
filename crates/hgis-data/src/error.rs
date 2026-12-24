@@ -28,6 +28,10 @@ pub enum DataError {
     InvalidGeoJson(String),
     #[error("CSV 无效: {0}")]
     InvalidCsv(String),
+    #[error("栅格数据无效: {0}")]
+    InvalidRaster(String),
+    #[error("不支持的栅格特性: {0}")]
+    UnsupportedRaster(String),
     #[error("SQLite 错误: {0}")]
     Sqlite(String),
     #[error("I/O 错误: {0}")]
