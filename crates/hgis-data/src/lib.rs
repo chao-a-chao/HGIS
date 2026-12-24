@@ -6,6 +6,7 @@ pub mod csv;
 pub mod error;
 pub mod geojson;
 pub mod gpkg;
+pub mod index;
 pub mod model;
 pub mod provider;
 pub mod raster;
@@ -21,6 +22,10 @@ pub use geojson::{GeoJsonLayer, GeoJsonOptions, GeoJsonProvider, read_geojson, r
 pub use gpkg::{
     GeoPackage, GeoPackageLayerData, GeoPackageLayerInfo, GeoPackageProvider, GpbGeometry,
     GpkgScanPlan, GpkgScanStats, parse_gpb,
+};
+pub use index::{
+    DEFAULT_NODE_SIZE, IndexFingerprint, IndexOptions, RTree, SpatialIndex, cache_path_for_source,
+    index_cache_path, read_hgisindex, remove_index_cache, write_hgisindex,
 };
 pub use model::{
     Bitmap, BitmapBuilder, Column, ColumnBuilder, CoordDim, Feature, FeatureCollection,

@@ -456,6 +456,22 @@ epics:
         deliverable: 内存 R-tree、批量构建、bbox 查询、.hgisindex 磁盘缓存与指纹失效
         acceptance: 百万要素构建 < 3s；查询微秒级；缓存可复用
         verify: cargo test -p hgis-data index
+        status: done
+        note: >-
+          新增 index 模块（rtree.rs、cache.rs、mod.rs、tests.rs）：RTree 为 STR 批量装载的扁平只读 R-tree
+          （默认 node_size=16，中心点 X 排序→切片内 Y 排序；叶条目 id/外包框连续数组 + 各层节点框，自顶向下栈式
+          查询，相交含边界、结果按 id 升序），支持 build(entries)/from_extents/from_geometries（跳过空几何，id=行号）
+          /build_with_node_size，提供 len/is_empty/height/node_count/extent/contains_id；IndexFingerprint 覆盖源文件
+          长度、mtime 纳秒、前 4KiB FNV-1a 哈希、要素总数与索引键；.hgisindex 二进制缓存（魔数 HGISIDX1、版本、
+          指纹、node_size、逐层节点框、叶条目 id/框、末尾 FNV-1a 校验和）先写临时文件再原子重命名，读取对魔数/
+          版本/校验和/指纹/结构/长度/剩余字节/非有限值全部校验，任一不符返回 None 自动重建；SpatialIndex::
+          open_or_build 命中缓存 from_cache=true，否则按 IndexOptions（cache_enabled/cache_path/key/node_size）
+          重建并写回，提供 invalidate_cache/remove_index_cache/index_cache_path/from_collection/from_rtree；
+          百万条目（1000×1000 网格）性能测试 debug 下构建 <3s、100 次查询结果与网格枚举一致且平均 <500µs；新增
+          5 项测试（批量构建与边界/多节点容量、空树/重复/退化/负数、百万构建与查询性能、缓存往返与指纹/损坏
+          失效/索引键隔离/自定义路径/关闭缓存/删除、校验和与空树往返/全空几何/错误路径）；文档
+          docs/11-空间索引与磁盘缓存口径.md；cargo xtask ci 全绿（180 项 nextest）。
+        done_at: 2026-12-24
 
   - id: E03
     phase: P0

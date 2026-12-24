@@ -1,24 +1,24 @@
 # HGIS 进度看板
 
 > 本文件由 `ruby plan/tools/plan.rb board` 从 `plan/backlog.yaml` 生成，请勿手工编辑。
-> 最近生成：2026-12-24 11:02（Asia/Shanghai）
+> 最近生成：2026-12-24 11:05（Asia/Shanghai）
 
 ## 总进度
 
 | 指标 | 数值 |
 | --- | --- |
 | 任务总数 | 193 |
-| 已完成 | 21（10.9%） |
+| 已完成 | 22（11.4%） |
 | 进行中 | 0 |
 | 待验收 | 0 |
 | 阻塞 | 0 |
-| 当前可执行 | 17 |
+| 当前可执行 | 16 |
 
 ## 分阶段进度
 
 | 阶段 | 名称 | 总数 | 完成 | 进行中 | 阻塞 | 待验收 | 完成率 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P0 | 底座打通 | 43 | 21 | 0 | 0 | 0 | 48.8% |
+| P0 | 底座打通 | 43 | 22 | 0 | 0 | 0 | 51.2% |
 | P1 | 制图 MVP | 57 | 0 | 0 | 0 | 0 | 0.0% |
 | P2 | 编辑 + 核心地理处理 | 45 | 0 | 0 | 0 | 0 | 0.0% |
 | P3 | 扩展模块全量 | 28 | 0 | 0 | 0 | 0 | 0.0% |
@@ -28,7 +28,6 @@
 
 | ID | 阶段 | 任务 | 大小 | 验证 |
 | --- | --- | --- | --- | --- |
-| T0028 | P0 | 空间索引与磁盘缓存 | M | `cargo test -p hgis-data index` |
 | T0030 | P0 | wgpu 初始化与 NSView/CAMetalLayer 嵌入 | L | `xcodebuild build && 手工运行 HGIS` |
 | T0040 | P0 | Session/Project 模型与事件 | M | `cargo test -p hgis-engine session` |
 | T0050 | P0 | 主窗口与停靠系统 | M | `xcodebuild test + 手工验收` |
@@ -40,9 +39,11 @@
 | T1081 | P1 | 地理配准 v1 | L | `集成测试` |
 | T1090 | P1 | Shapefile 写出 | M | `cargo test -p hgis-data shp_write` |
 | T1091 | P1 | GeoPackage 写出 | L | `cargo test -p hgis-data gpkg_write` |
+| T1092 | P1 | GeoJSON/CSV 与 KML/GPX 写出 | M | `cargo test -p hgis-data write_formats` |
 
 ## 最近完成
 
+- T0028 空间索引与磁盘缓存（2026-12-24）
 - T0027 属性表分页与排序下推（2026-12-24）
 - T0026 GDAL 兼容层打包与 FileGDB 读取（2026-12-24）
 - T0025 GeoTIFF 读取与概览金字塔（2026-12-24）
@@ -62,13 +63,12 @@
 - T0005 hgis-core 基础设施（2026-12-23）
 - T0004 UniFFI 桥接打通（2026-12-23）
 - T0003 SwiftUI 应用壳与 xcodebuild CI（2026-12-23）
-- T0002 xtask CI 与分层检查（2026-12-23）
 
 ## 阶段 Epic 概览
 
 - **E00 工程与协作底座**：7/7
 - **E01 几何与坐标**：6/6
-- **E02 数据层 MVP**：8/9
+- **E02 数据层 MVP**：9/9
 - **E03 渲染底座**：0/8
 - **E04 引擎与桥接**：0/4
 - **E05 应用壳 MVP**：0/5
