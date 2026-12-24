@@ -11,6 +11,10 @@ for arg in "$@"; do
     -h|--help)
       echo "用法: ./scripts/bootstrap.sh [--run-ci]"
       echo "  --run-ci   自检通过后运行 cargo xtask ci"
+      echo ""
+      echo "文档链接检查：./scripts/check_doc_links.sh"
+      echo "  扫描 README.md、docs/*.md 与根目录 *.md 中的 Markdown 相对链接，"
+      echo "  发现坏链时打印 文件:行号 并返回非零退出码。"
       exit 0
       ;;
     *)
@@ -120,5 +124,6 @@ echo "环境可用。下一步："
 echo "  - 纯 Rust 验证：cargo test -p hgis-data（或 -p hgis-geom / hgis-render）"
 echo "  - 完整门禁：cargo xtask ci"
 echo "  - Swift 应用：./apps/HGIS/scripts/build.sh debug && ./apps/HGIS/scripts/test.sh"
+echo "  - 文档链接检查：./scripts/check_doc_links.sh"
 echo "  - 挑选任务：https://github.com/chao-a-chao/HGIS/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22"
 echo "  - 贡献流程：docs/15-新人贡献指南.md 与 CONTRIBUTING.md"
