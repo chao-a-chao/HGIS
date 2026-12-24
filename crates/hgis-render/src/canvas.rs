@@ -121,7 +121,7 @@ impl Wake for ThreadWaker {
     }
 }
 
-fn block_on<F: Future>(future: F) -> F::Output {
+pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
     let state = Arc::new(ThreadWaker {
         thread: thread::current(),
         notified: AtomicBool::new(false),

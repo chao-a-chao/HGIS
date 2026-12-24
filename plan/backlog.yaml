@@ -533,6 +533,18 @@ epics:
         deliverable: 实例化点、GPU 线扩展（join/cap/虚线参数占位）、earcut 面带洞、解析 AA
         acceptance: 100 万点 60fps；线宽/连接正确；面带洞渲染正确
         verify: cargo bench -p hgis-render primitives
+        status: done
+        note: >-
+          hgis-render 新增 primitives 模块（geometry/renderer/shaders.wgsl/tests）：PointInstance/LineStyle/LineStrip/
+          PolygonShape/PrimitiveScene 与校验；earcutr 面带洞三角化（过滤退化三角形）并按外环/洞边界生成三边距离属性
+          （内部对角线置 FAR_EDGE_DIST 避免细缝）；折线构建为线段实例（cap 编码 0=Butt/1=Round/2=Square/3=Open）+ 连接实例
+          （Miter/Bevel）+ 圆角连接点实例，DashPattern 作为虚线占位透传；wgpu 四管线（实例化点圆 SDF、GPU 线段扩展盒/胶囊
+          SDF、GPU 连接四边形/三角形仅外侧边 AA、面边界距离 AA），顶点布局显式偏移并加 offset_of! 编译期断言；
+          PreparedPrimitives 按类别上传缓冲并按 面→圆角连接→连接→线段→点 绘制；新增 bytemuck 与 earcutr(ISC) 依赖；
+          10 项测试（含离屏 Rgba8Unorm 像素读回验证点/线宽/端点/Miter/Bevel/miter 限制/Round/带洞面与洞边界 AA）；
+          基准：1M 点构建 1.33ms、渲染 5.54ms@1080p（>180fps 等效）、5 万线段构建 0.40ms/渲染 4.35ms、带洞面三角化 58.6µs、
+          1M 点上传 22.7ms（需缓存复用）；cargo xtask ci 全绿（203 项 nextest）；文档 docs/19-点线面基础绘制口径.md。
+        done_at: 2026-12-24
       - id: T0033
         title: 场景编译 v0
         size: M
