@@ -1,0 +1,242 @@
+{
+  "meta": {
+    "project": "HGIS",
+    "source": "plan/backlog.yaml + docs/18-团队任务分配与代码质量把控.md",
+    "updated": "2026-12-24",
+    "note": "由 scripts/github_sync_tasks.py 读取并同步为 GitHub Issue（幂等，按标题去重）。"
+  },
+  "milestones": [
+    {
+      "title": "P0 底座打通",
+      "description": "P0 收尾：渲染底座（E03）、引擎与桥接（E04）、应用壳 MVP（E05）、验证与基准（E06）。退出标准见 docs/03-开发计划.md。"
+    },
+    {
+      "title": "P1 制图 MVP",
+      "description": "P1 启动：符号系统（E11）、属性表与选择（E13）、工程与地图文档（E10）。退出标准见 docs/03-开发计划.md。"
+    }
+  ],
+  "labels": [
+    [
+      "area/engine",
+      "1f883d",
+      "引擎：Session/Project、Command 总线、Undo、事件流"
+    ],
+    [
+      "area/gp",
+      "1f883d",
+      "地理处理与算法：工具注册表、DAG、分析、分级/符号算法"
+    ]
+  ],
+  "tasks": [
+    {
+      "task_id": "T0033",
+      "title": "[T0033] 场景编译 v0（图层→符号→绘制批次）",
+      "labels": [
+        "area/render",
+        "difficulty/medium",
+        "help wanted"
+      ],
+      "milestone": "P0 底座打通",
+      "verify": [
+        "cargo test -p hgis-render scene",
+        "cargo xtask ci"
+      ],
+      "branch": "feat/T0033-scene-compile",
+      "body": "## 任务信息\n\n| 项 | 内容 |\n| --- | --- |\n| 任务 ID | `T0033` |\n| 阶段 / Epic | P0 底座打通 · E03 渲染底座 |\n| 规模 | M（约 3 天） |\n| 建议角色 | 渲染 / GPU 工程师 |\n| 依赖 | T0032 ✅（点线面 primitives）、T0020 ✅（相机） |\n| 验收命令 | `cargo test -p hgis-render scene` |\n\n## 背景\n\nT0032 已交付四管线绘制能力（点/线/面，含连接、端点、带洞三角化与解析 AA，口径见 `docs/19`），但当前只有 `PrimitiveScene` 这一层“手工拼图元”，缺少从「图层 → 符号 → 绘制批次」的编译层，也尚未接入 `CanvasRenderer`。基准显示 100 万点每帧重新 prepare + 上传约 22.7 ms，直接逐帧重建不可接受。\n\n本任务做**场景编译 v0**：把图层与符号编译成可复用的 `PreparedPrimitives` 批次并接入画布，形成首个“数据 → 渲染”闭环。\n\n## 交付物\n\n- 新增 `crates/hgis-render/src/scene.rs`（或 `scene/` 子模块）：`SceneCompiler`、`CompiledScene`；\n- 最小符号模型：`PointSymbol`（纯色 + 点大小）、`LineSymbol`（颜色 + 线宽 + join/cap）、`PolygonSymbol`（填充色，描边可选），并给出到 `primitives` 类型的映射；\n- 图层输入：接受「要素几何 + 属性 + 符号」，或已解析的坐标序列，按图层顺序（`z` / 添加顺序）编译；\n- 可见性（`visible`）与范围（`extent` / 视口）过滤：隐藏图层与范围外要素不产生绘制；\n- 批次合并：同符号、同管线的图元合并为一次 draw call，输出批次统计（批次数、图元数、顶点/实例数）；\n- 编译缓存：`CompiledScene` 缓存 `PreparedPrimitives`，支持按 `(layer_id, data_version, symbol, viewport)` 失效；\n- 接入 `CanvasRenderer`（`crates/hgis-render/src/canvas.rs`）：使用编译结果绘制，不再每帧重建；\n- 在 `docs/19-点线面基础绘制口径.md` 追加「场景编译」一节（符号映射、批合并规则、缓存键）。\n\n## 验收标准\n\n- [ ] 多图层叠加顺序正确（面 → 圆角连接 → 连接 → 线段 → 点），上层覆盖下层可由离屏像素断言证明；\n- [ ] 批次合并生效：3 个同符号点图层 + 2 个线图层合并后 draw call 数显著小于图元组数（测试中断言批次数）；\n- [ ] 缓存命中时不重复上传 GPU buffer（可用 prepare 计数 / 像素读回验证）；\n- [ ] 隐藏图层与范围外要素不产生任何绘制；\n- [ ] 公共 API 有 rustdoc；跨模块口径写入 `docs/19`；\n- [ ] `cargo test -p hgis-render scene` 通过，`cargo xtask ci` 全绿；\n- [ ] 更新 `plan/backlog.yaml`（`status: done` / `note` / `done_at`）并运行 `ruby plan/tools/plan.rb board`。\n\n## 参考位置与实现提示\n\n- `crates/hgis-render/src/primitives/{mod.rs, geometry.rs, renderer.rs, shaders.wgsl, tests.rs}`\n- `crates/hgis-render/src/canvas.rs`（`CanvasRenderer`、`block_on`）\n- `crates/hgis-render/src/camera.rs`\n- `crates/hgis-render/benches/primitives.rs`（基准与 `PreparedPrimitives` 用法）\n- 提示：先做 CPU 侧编译与批次数统计测试，再接 GPU；缓存键建议 `(layer_id, data_version, symbol_hash, viewport)`，先做整场景缓存即可，不必一次做到增量。\n\n## 评审重点\n\n- 批处理粒度与 draw call 数是否真的下降（而不是把合批推给下一帧）；\n- 缓存失效正确性（避免显示旧数据、避免每帧失效）；\n- 坐标与裁剪边界（视口边缘、空图层、退化几何）；\n- 不在渲染线程做重计算，不在每帧路径上 `clone` 全量数据。"
+    },
+    {
+      "task_id": "T0035",
+      "title": "[T0035] 栅格渲染（纹理上传 / 拉伸 LUT / 按需瓦片）",
+      "labels": [
+        "area/render",
+        "difficulty/hard",
+        "help wanted"
+      ],
+      "milestone": "P0 底座打通",
+      "verify": [
+        "cargo bench -p hgis-render raster",
+        "cargo test -p hgis-render raster",
+        "cargo xtask ci"
+      ],
+      "branch": "feat/T0035-raster-render",
+      "body": "## 任务信息\n\n| 项 | 内容 |\n| --- | --- |\n| 任务 ID | `T0035` |\n| 阶段 / Epic | P0 底座打通 · E03 渲染底座 |\n| 规模 | L（约 8 天） |\n| 建议角色 | 渲染 / GPU 工程师（数据工程师协作对接 `GeoTiff`） |\n| 依赖 | T0030 ✅（wgpu 画布）、T0025 ✅（GeoTIFF 读取） |\n| 验收命令 | `cargo bench -p hgis-render raster` |\n\n## 背景\n\n`hgis-data::raster` 已能按块读取 GeoTIFF，但 `hgis-render` 目前只有矢量 primitives，还没有任何栅格绘制路径。P0 退出标准要求「500MB GeoPackage 首屏出图 < 2s」「10000×10000 栅格流畅平移缩放」，必须补上栅格管线与按需瓦片调度。\n\n## 交付物\n\n- 纹理上传：按波段/数据类型选择 `R8Unorm` / `Rgba8Unorm` 等格式，含行对齐与 `COPY_DST` 路径；\n- mipmap 生成（或在缩放时按 LOD 选择瓦片层级，二选一并说明取舍）；\n- 拉伸 LUT：最小-最大、百分比裁剪、标准差、自定义断点 → 256 级颜色表，以 1D 纹理或 uniform 上传；\n- 波段组合占位：单波段灰度可渲染，RGB 合成接口预留但可不实现；\n- 按需瓦片加载：视口内瓦片调度、LRU 缓存、显存预算上限（可配置）、瓦片请求取消；\n- 栅格管线（`vs_raster` / `fs_raster`），正确 alpha 混合与 nodata 透明；\n- `crates/hgis-render/benches/raster.rs`：CPU 侧（LUT 生成、瓦片调度）+ GPU 离屏渲染基准；\n- 在 `docs/` 新增或追加栅格渲染口径（纹理格式、拉伸、瓦片层级、显存预算）。\n\n## 验收标准\n\n- [ ] 10000×10000 栅格平移缩放流畅：视口变化只加载/上传新进入视口的瓦片，不整图重传（基准或计数断言）；\n- [ ] 拉伸切换无卡顿：仅更新 LUT，不重新解码/上传栅格数据；\n- [ ] 显存占用受配置上限约束，超限按 LRU 淘汰且有测试；\n- [ ] nodata 像素透明（离屏像素读回断言），拉伸结果与 CPU 参考值一致（误差在测试阈值内）；\n- [ ] `cargo bench -p hgis-render raster` 可运行并给出基线数据；\n- [ ] `cargo test -p hgis-render raster` 与 `cargo xtask ci` 全绿。\n\n## 参考位置与实现提示\n\n- `crates/hgis-data/src/raster/`（`GeoTiff`、`RasterView`、瓦片/窗口读取）\n- `crates/hgis-render/src/canvas.rs`、`camera.rs`、`primitives/renderer.rs`（离屏测试与 `block_on` 用法）\n- `crates/hgis-render/src/primitives/tests.rs`（`create_test_device` / `render_offscreen` 可复用）\n- 提示：先把「单瓦片 → 纹理 → 着色器拉伸」的离屏像素测试跑通，再做调度与缓存；GPU 基准在没有适配器的环境下应优雅跳过（参考 `benches/primitives.rs`）。\n\n## 评审重点\n\n- 纹理格式与 sRGB 处理是否正确（避免拉伸后发灰/发暗）；\n- 瓦片调度的内存与显存预算、缓存键、淘汰策略；\n- 是否把解码/拉伸放到了渲染线程；\n- 基准是否稳定（避免把一次性初始化算进测量）。"
+    },
+    {
+      "task_id": "T0036",
+      "title": "[T0036] 文字 SDF 图集（shaping / 栅格化 / 图集缓存）",
+      "labels": [
+        "area/render",
+        "difficulty/hard",
+        "help wanted"
+      ],
+      "milestone": "P0 底座打通",
+      "verify": [
+        "cargo test -p hgis-render text",
+        "cargo xtask ci"
+      ],
+      "branch": "feat/T0036-text-sdf",
+      "body": "## 任务信息\n\n| 项 | 内容 |\n| --- | --- |\n| 任务 ID | `T0036` |\n| 阶段 / Epic | P0 底座打通 · E03 渲染底座 |\n| 规模 | L（约 8 天） |\n| 建议角色 | 渲染 / GPU 工程师 |\n| 依赖 | T0030 ✅（wgpu 画布） |\n| 验收命令 | `cargo test -p hgis-render text` |\n\n## 背景\n\n地图标注需要中英文混排，并在旋转/缩放时保持清晰。逐帧栅格化字形代价高且缩放发虚，因此采用 **SDF 字形图集**：字形只栅格化一次，着色器按距离场重建边缘，缩放与旋转都无锯齿。\n\n## 交付物\n\n- 文本 shaping：`cosmic-text` 做字形选择与排布（支持中英文混排、基础回退）；\n- 栅格化：`swash` 生成字形位图；\n- SDF 生成：从位图计算有符号距离场（可用 EDT 类算法），支持 padding 与阈值参数；\n- 字形图集：装箱（如 shelf/skyline）、动态扩容、溢出淘汰（LRU），记录每字形 UV 与度量；\n- 字形缓存：键包含 `font_id / size(bucket) / glyph_id / sdf_params`，命中不重算；\n- 文字管线：实例化四边形 + 图集采样 + SDF AA + 旋转/缩放变换，与现有混合模式一致；\n- 测试：中英文混排离屏像素断言、旋转/缩放无锯齿断言、图集满时淘汰后仍可渲染；\n- 口径文档：字形缓存键、图集装箱与淘汰规则、DPI 处理写入 `docs/`。\n\n## 验收标准\n\n- [ ] 中英文混排渲染正确、清晰（离屏像素测试 + 可附截图）；\n- [ ] 旋转与缩放（如 0.5×–4×）边缘平滑，无锯齿/无断裂；\n- [ ] 图集不爆：超出容量时按淘汰策略回收并可继续渲染（测试覆盖）；\n- [ ] 相同字形重复请求命中缓存（计数断言，不重复栅格化/SDF）；\n- [ ] 公共 API 有 rustdoc；`cargo test -p hgis-render text` 与 `cargo xtask ci` 全绿；\n- [ ] 新依赖（cosmic-text / swash）许可证已确认在白名单内（`deny.toml`）并在 PR 说明必要性。\n\n## 参考位置与实现提示\n\n- `crates/hgis-render/src/primitives/`（管线组织、顶点布局、离屏测试工具）\n- `crates/hgis-render/src/canvas.rs`\n- `Cargo.toml`（workspace 依赖）、`deny.toml`（许可证白名单）\n- 提示：先做「单字形 → SDF → 四边形」的离屏测试，再扩到 shaping 与图集；图集淘汰与字形度量解耦，避免排版时重排整段文本。\n\n## 评审重点\n\n- 字形缓存键设计（字号离散化、DPI、字重/斜体）；\n- 图集装箱与溢出的正确性（UV 越界、半纹素偏移）；\n- SDF 生成算法复杂度与内存（大字号字形）；\n- 中英文混排的基线与行高处理。"
+    },
+    {
+      "task_id": "T0040",
+      "title": "[T0040] Session/Project 模型与事件（引擎状态唯一事实来源）",
+      "labels": [
+        "area/engine",
+        "difficulty/medium",
+        "help wanted"
+      ],
+      "milestone": "P0 底座打通",
+      "verify": [
+        "cargo test -p hgis-engine session",
+        "cargo xtask ci"
+      ],
+      "branch": "feat/T0040-session-project",
+      "body": "## 任务信息\n\n| 项 | 内容 |\n| --- | --- |\n| 任务 ID | `T0040` |\n| 阶段 / Epic | P0 底座打通 · E04 引擎与桥接 |\n| 规模 | M（约 3 天） |\n| 建议角色 | Rust 引擎工程师（资深，可带教一名新人写事件重放测试） |\n| 依赖 | T0005 ✅（`hgis-engine` 骨架） |\n| 验收命令 | `cargo test -p hgis-engine session` |\n\n## 背景\n\n`crates/hgis-engine/src/lib.rs` 目前只有骨架。UI 与命令层需要一个**可重放、可快照**的工程状态模型，作为后续 Command 总线（T0041）、Undo（T0042）、Swift 状态投影（T0043）的唯一事实来源——Swift 侧只持有投影，不复制业务状态。\n\n## 交付物\n\n- `Session` / `Project`：工程元数据（名称、路径、CRS 占位）、图层集合（顺序、可见性、符号引用、数据源引用）、选择状态（选择集 + 活动图层）、视图状态（相机快照）；\n- `EngineEvent`（`#[non_exhaustive]`）：增量事件枚举，如 `LayerAdded / LayerRemoved / LayerReordered / VisibilityChanged / SelectionChanged / ProjectLoaded`，事件携带最少必要数据（ID + 变更内容）；\n- 状态快照：`snapshot() -> StateSnapshot`，可序列化（`serde`），与事件重放结果可比较；\n- 事件应用与重放：`apply(event) -> Result<(), EngineError>`，从「快照 + 事件序列」重建状态并校验一致性；\n- 单元测试：事件顺序重放、快照与重放结果一致、非法事件（引用不存在的图层等）返回语义化错误而非 panic；\n- **ADR-0001**（`docs/adr/0001-engine-command-event-undo.md`）：记录 Command / 事件 / Undo 的契约与取舍。\n\n## 验收标准\n\n- [ ] 事件可重放：同一快照 + 同一事件序列重放结果确定且一致（测试断言）；\n- [ ] 快照与事件一致：快照序列化再反序列化后行为等价；\n- [ ] 非法事件返回 `EngineError` 语义化错误，无 `unwrap()/expect()` 出现在库路径；\n- [ ] 事件枚举标注 `#[non_exhaustive]`，字段有 rustdoc；\n- [ ] ADR-0001 完成并经 Owner 确认；\n- [ ] `cargo test -p hgis-engine session` 与 `cargo xtask ci` 全绿。\n\n## 参考位置与实现提示\n\n- `crates/hgis-engine/src/lib.rs`、`crates/hgis-core/src/`（`HgisError` 等错误类型）\n- `docs/17-可扩展架构与长期演进规划.md`（稳定端口：Command / EngineEvent / UndoStack）\n- `plan/backlog.yaml` 中 T0040–T0043 的描述\n- 提示：先定事件与状态字段，再写重放测试；不要在 Session 里塞渲染或 FFI 类型，事件只描述状态变更。\n\n## 评审重点\n\n- 状态机边界与不变量（活动图层被删除、选择集引用已删除要素）；\n- 事件顺序与幂等性；\n- `#[non_exhaustive]` 与公共 API 演进空间；\n- 快照体积与序列化格式（避免把大数据塞进快照）。"
+    },
+    {
+      "task_id": "T0041",
+      "title": "[T0041] 命令注册表与命令总线",
+      "labels": [
+        "area/engine",
+        "difficulty/medium",
+        "help wanted"
+      ],
+      "milestone": "P0 底座打通",
+      "verify": [
+        "cargo test -p hgis-engine command",
+        "cargo xtask ci"
+      ],
+      "branch": "feat/T0041-command-bus",
+      "body": "## 任务信息\n\n| 项 | 内容 |\n| --- | --- |\n| 任务 ID | `T0041` |\n| 阶段 / Epic | P0 底座打通 · E04 引擎与桥接 |\n| 规模 | M（约 3 天） |\n| 建议角色 | Rust 引擎工程师（资深） |\n| 依赖 | T0040（Session/Project 模型与事件） |\n| 验收命令 | `cargo test -p hgis-engine command` |\n\n## 背景\n\n所有界面操作（打开文件、增删图层、改符号、查询属性）都应通过统一的命令总线进入引擎，而不是让 Swift 侧直接改状态。命令总线要能向 UI 暴露「有哪些命令、参数是什么、是否危险需确认」，并支持同步命令与长任务异步命令（可取消、可上报进度）。\n\n## 交付物\n\n- `CommandId`：稳定字符串 ID（如 `layer.add`），与显示名/分类/图标元数据分离；\n- 参数 schema：自描述结构（可用 JSON Schema 或等价 Rust 类型），供 UI 生成表单与 FFI 侧校验；\n- `CommandRegistry`：注册、查询、元数据（显示名、分组、是否需确认、是否可撤销占位）；\n- `CommandBus::execute`：同步执行 + 异步/长任务执行（返回句柄或事件流），错误用 `HgisError` 语义化返回；\n- 事件流：命令执行产出 `EngineEvent`（来自 T0040），并通知订阅者；\n- 权限/确认标记：破坏性操作标记为需确认，供 UI 弹确认框；\n- 取消传播：长任务接收 `CancellationToken` 并可上报进度（`hgis-core` 已有取消/预算设施）；\n- 测试：注册/调用/未知命令错误、同步与异步命令、取消与进度、schema 校验失败路径。\n\n## 验收标准\n\n- [ ] 注册、查询、调用正常；未知命令返回明确错误（不 panic）；\n- [ ] 同步命令与异步命令均可执行，异步命令支持取消并上报进度；\n- [ ] 命令元数据可序列化（供 FFI 传给 Swift 生成菜单/命令面板）；\n- [ ] 权限/确认标记生效（标记为需确认的命令在未确认时拒绝执行，有测试）；\n- [ ] 参数校验失败返回语义化错误，包含字段路径；\n- [ ] `cargo test -p hgis-engine command` 与 `cargo xtask ci` 全绿。\n\n## 参考位置与实现提示\n\n- `crates/hgis-engine/src/`（T0040 产出的 Session / EngineEvent）\n- `crates/hgis-core/src/`（`CancellationToken`、内存预算、错误类型）\n- `docs/17-可扩展架构与长期演进规划.md`（Command / ToolRegistry 端口）\n- 提示：先做「注册 + 同步执行 + 未知命令错误」最小闭环，再加异步与取消；命令参数类型尽量用可序列化的普通结构体，避免在命令层依赖 FFI 类型。\n\n## 评审重点\n\n- 串行写模型：命令是否在同一写线程/单写者模型下执行，避免状态竞争；\n- 异步完成与事件顺序（先事件后返回？失败时是否回滚？需在文档写清）；\n- 取消传播是否真的传到长任务内部；\n- 错误类型是否携带足够上下文（命令 ID、参数路径）。"
+    },
+    {
+      "task_id": "T0042",
+      "title": "[T0042] Undo/Redo 事务框架",
+      "labels": [
+        "area/engine",
+        "difficulty/medium",
+        "help wanted"
+      ],
+      "milestone": "P0 底座打通",
+      "verify": [
+        "cargo test -p hgis-engine undo",
+        "cargo xtask ci"
+      ],
+      "branch": "feat/T0042-undo-redo",
+      "body": "## 任务信息\n\n| 项 | 内容 |\n| --- | --- |\n| 任务 ID | `T0042` |\n| 阶段 / Epic | P0 底座打通 · E04 引擎与桥接 |\n| 规模 | M（约 3 天） |\n| 建议角色 | Rust 引擎工程师（资深） |\n| 依赖 | T0041（命令注册表与命令总线） |\n| 验收命令 | `cargo test -p hgis-engine undo` |\n\n## 背景\n\nArcMap 类桌面 GIS 的编辑体验依赖可靠的 Undo/Redo。命令总线（T0041）解决了「怎么改状态」，本任务解决「改坏了怎么退回去」：需要事务边界、逆操作、历史栈与内存上限，并保证撤销后状态与执行前一致。\n\n## 交付物\n\n- 事务边界：`begin / commit / rollback`，支持嵌套事务（内层回滚不影响外层）；\n- 逆操作：命令执行时记录逆操作或差异（diff），支持 `apply` 与 `revert`；\n- 历史栈：Undo/Redo 双栈，容量与内存上限可配置，超限按策略淘汰最旧记录并行为明确；\n- 事务合并：连续同类操作（如连续拖动）按规则合并为一条历史；\n- 事件通知：Undo/Redo 后发出 `EngineEvent`，保证 UI 状态同步；\n- 测试：单步撤销、嵌套事务回滚、撤销后快照与执行前一致、超上限淘汰、合并规则。\n\n## 验收标准\n\n- [ ] 嵌套事务回滚正确（内层回滚后外层仍可提交/回滚，有测试）；\n- [ ] 撤销后状态快照与执行前一致（快照比较断言）；\n- [ ] Redo 在新操作后被清空（标准语义）；\n- [ ] 超过内存上限时淘汰最旧记录，且行为在文档与测试中明确；\n- [ ] 合并规则有测试（同类连续操作合并、不同类不合并）；\n- [ ] Undo/Redo 均产生事件通知；\n- [ ] `cargo test -p hgis-engine undo` 与 `cargo xtask ci` 全绿。\n\n## 参考位置与实现提示\n\n- `crates/hgis-engine/src/`（T0040 状态快照、T0041 命令总线）\n- `docs/17-可扩展架构与长期演进规划.md`（`UndoStack` 端口）\n- 提示：先用「命令 → 逆操作闭包/枚举」的显式逆操作实现，不要一开始就上全量快照；内存上限按「每条历史估算字节数」做预算，与 `hgis-core` 的内存预算风格保持一致。\n\n## 评审重点\n\n- 逆操作完备性（尤其删除图层、修改符号、选择集变更）；\n- 内存上限与淘汰策略是否会破坏栈一致性；\n- 事务合并规则是否可预测、是否有测试；\n- 事务失败/取消时是否正确回滚，不留下半成品状态。"
+    },
+    {
+      "task_id": "T0043",
+      "title": "[T0043] Swift Bridge 与状态 Store（事件投影 / 命令调用）",
+      "labels": [
+        "area/swift",
+        "area/engine",
+        "difficulty/medium",
+        "help wanted"
+      ],
+      "milestone": "P0 底座打通",
+      "verify": [
+        "./apps/HGIS/scripts/test.sh",
+        "cargo xtask ci"
+      ],
+      "branch": "feat/T0043-swift-bridge-store",
+      "body": "## 任务信息\n\n| 项 | 内容 |\n| --- | --- |\n| 任务 ID | `T0043` |\n| 阶段 / Epic | P0 底座打通 · E04 引擎与桥接 |\n| 规模 | M（约 3 天） |\n| 建议角色 | Swift 应用工程师（引擎工程师协作接口） |\n| 依赖 | T0004 ✅（UniFFI 桥接骨架）、T0041（命令总线） |\n| 验收命令 | `./apps/HGIS/scripts/test.sh`（等价 `xcodebuild test`，受限环境用脚本） |\n\n## 背景\n\n引擎（T0040–T0042）已经能维护 Session 状态、执行命令并发出事件，但 Swift 侧还没有统一的类型封装与状态投影：界面若各自持有一份状态副本，就会出现「引擎改了 UI 不知道」或「UI 状态与引擎不一致」的问题。本任务建立**单向数据流**：UI 发命令 → 引擎改状态 → 事件投影回 Store → UI 刷新。\n\n## 交付物\n\n- `hgis-ffi`：暴露 Session / 命令注册表 / 命令调用 / 事件订阅的 UniFFI 接口（缺什么补什么，只做转发，不含业务逻辑）；\n- Swift 侧类型封装（`HGISKit`）：把 FFI 类型包装为 Swift 友好类型（`Sendable` / `Equatable` 等）；\n- 状态 Store：`@Observable`（或 `ObservableObject`）持有投影状态（图层列表、选择、活动图层），订阅引擎事件并节流合并刷新；\n- 事件投影：事件 → Store 状态变更的映射（`LayerAdded` → 插入列表、`SelectionChanged` → 更新选择等）；\n- 命令调用辅助：`async/await` 封装、错误转 Swift 错误、需确认命令的确认回调；\n- 测试：图层增删事件能驱动 Store 更新、无重复状态（Store 不保存业务状态的第二份拷贝）、命令调用错误路径。\n\n## 验收标准\n\n- [ ] 图层增删事件能驱动 UI/Store 更新（Swift 测试覆盖）；\n- [ ] 无重复状态：Store 只持有投影，不在 Swift 侧复制图层集合等业务数据（评审确认）；\n- [ ] `MainActor` 隔离正确：UI 状态只在主线程变更，事件回调切主线程（或明确标注并发域）；\n- [ ] 命令调用失败返回 Swift 侧可读错误；\n- [ ] `./apps/HGIS/scripts/test.sh` 通过（或 `xcodebuild test`），`cargo xtask ci` 全绿；\n- [ ] 若新增 FFI 接口，重新生成绑定并提交生成物（`cargo xtask gen-bindings`）。\n\n## 参考位置与实现提示\n\n- `apps/HGIS/Sources/HGIS/`（现有 App 入口与视图）、`apps/HGIS/Sources/HGISKit/`（Swift 侧封装）、`apps/HGIS/Sources/HGISFFI/`\n- `crates/hgis-ffi/src/`（UniFFI 导出）、`apps/HGIS/Package.swift`（HGISFFI 链接 `libc++` 的说明）\n- `docs/15-新人贡献指南.md`、`docs/18-团队任务分配与代码质量把控.md`（界面风格约定：Apple 原生 + 磨砂玻璃）\n- 提示：先打通「获取图层列表 + 订阅 LayerAdded」这一条链路并写测试，再扩到选择与命令；事件高频时做合并（如 16ms 节流），不要在事件回调里做重计算。\n\n## 评审重点\n\n- 单向数据流是否成立（UI 是否有绕过命令总线直接改状态）；\n- 事件节流与主线程隔离；\n- FFI 边界只做转发，业务逻辑不泄漏到 Swift；\n- 内存/生命周期（回调持有、取消订阅、避免循环引用）。"
+    },
+    {
+      "task_id": "T0050",
+      "title": "[T0050] 主窗口与停靠系统（侧栏 / 工具栏 / 多窗口 / 深浅色）",
+      "labels": [
+        "area/swift",
+        "difficulty/medium",
+        "help wanted"
+      ],
+      "milestone": "P0 底座打通",
+      "verify": [
+        "./apps/HGIS/scripts/test.sh",
+        "cargo xtask ci"
+      ],
+      "branch": "feat/T0050-main-window-docking",
+      "body": "## 任务信息\n\n| 项 | 内容 |\n| --- | --- |\n| 任务 ID | `T0050` |\n| 阶段 / Epic | P0 底座打通 · E05 应用壳 MVP |\n| 规模 | M（约 3 天） |\n| 建议角色 | Swift 应用工程师 |\n| 依赖 | T0003 ✅（SwiftUI 应用壳） |\n| 验收命令 | `./apps/HGIS/scripts/test.sh` + 手工验收 |\n\n## 背景\n\n应用壳目前只有最小窗口。ArcMap 类桌面 GIS 的骨架是「主窗口 + 可停靠面板」：左侧图层/目录，右侧工具箱/属性，中间地图画布，外加工具栏、菜单栏、状态栏与多窗口（地图、属性表、布局）。界面必须符合 Apple 原生风格并带 macOS 磨砂玻璃质感（见 `docs/18` 与团队界面约定）。\n\n## 交付物\n\n- 主窗口：地图画布 + 左侧栏（图层/目录切换）+ 右侧检查器/工具箱占位；\n- 停靠/分栏：侧栏与面板可拖拽调整宽度、可折叠、可显示/隐藏，布局持久化（`UserDefaults` 或状态存储）；\n- 工具栏：打开数据、缩放、平移、选择等按钮（图标用 SF Symbols，带 tooltip 与可访问性标签）；\n- 菜单栏：文件/编辑/视图/图层/帮助，含「关于」「检查更新…」入口；\n- 状态栏：坐标、比例尺、渲染帧时间占位；\n- 多窗口：至少支持地图窗口与属性表窗口并存（可用 `WindowGroup` / `NSWindow` 管理）；\n- 全屏与深浅色：`NavigationSplitView` / `NSSplitViewController` 与系统外观自适应，磨砂侧栏（`NSVisualEffectView` 或 `.background(.regularMaterial)`）；\n- 命令面板雏形：⌘K 列出命令（来自 T0041 命令注册表，若尚未就绪可用占位数据）；\n- 手工验收清单（`docs/` 或 PR 描述）+ 截图（浅色/深色）。\n\n## 验收标准\n\n- [ ] 侧栏/面板可拖拽停靠，折叠与显示隐藏正常，重启后布局保持；\n- [ ] 深浅色切换外观正确，磨砂背景在两种外观下均可读；\n- [ ] 菜单栏含「关于」「检查更新…」入口；工具栏按钮有 tooltip 与可访问性标签；\n- [ ] 多窗口（地图 + 属性表）可同时打开且状态独立；\n- [ ] 全屏/退出全屏正常，窗口最小尺寸下不出现布局错乱；\n- [ ] 脚本测试通过（`./apps/HGIS/scripts/test.sh`），并附手工验收清单与截图；\n- [ ] `cargo xtask ci` 全绿。\n\n## 参考位置与实现提示\n\n- `apps/HGIS/Sources/HGIS/`（现有窗口与视图）\n- `apps/HGIS/Sources/HGISKit/`\n- `docs/18-团队任务分配与代码质量把控.md`（界面约定、质量门禁）\n- 提示：优先用系统原生控件（`NavigationSplitView` / `NSSplitViewController` / `NSVisualEffectView`），不要自绘带描边的卡片式方盒子；大列表用虚拟化容器，避免一次性创建全部行。\n\n## 评审重点\n\n- 是否遵循 Apple HIG 与团队「原生 + 磨砂玻璃」约定；\n- 大列表是否虚拟化，是否在 `body` 中做重计算；\n- 布局持久化的键与默认值；\n- 可访问性（VoiceOver 标签、键盘导航）。"
+    },
+    {
+      "task_id": "T0062",
+      "title": "[T0062] 脏数据回归集（GBK / ZM / 自相交 / 空几何 / 断线）",
+      "labels": [
+        "area/data",
+        "difficulty/medium",
+        "help wanted"
+      ],
+      "milestone": "P0 底座打通",
+      "verify": [
+        "cargo test -p hgis-data dirty",
+        "cargo xtask ci"
+      ],
+      "branch": "feat/T0062-dirty-data-regression",
+      "body": "## 任务信息\n\n| 项 | 内容 |\n| --- | --- |\n| 任务 ID | `T0062` |\n| 阶段 / Epic | P0 底座打通 · E06 验证与基准 |\n| 规模 | M（约 3 天） |\n| 建议角色 | 数据工程师 + QA |\n| 依赖 | T0022 ✅（Shapefile 等格式读取与 loss notice 机制） |\n| 验收命令 | `cargo test -p hgis-data dirty` |\n\n## 背景\n\nP0 退出标准之一是「脏 Shapefile 可读且有 loss notice，不崩溃」。真实用户数据经常带 GBK 字段、Z/M 值、自相交面、空几何、断线、缺失伴随文件等；现在缺少一套固定、可复现的脏数据回归集，导致容错策略改动后容易悄悄退化。\n\n## 交付物\n\n- 固定样例集：放在 `crates/hgis-data/tests/data/dirty/`（或 `tests/data/dirty/`），每个样例体积尽量小、**自造数据**并在 README 中登记来源与许可：\n  - GBK 编码的 `.dbf` 字段（含中文属性）；\n  - 带 Z / M 值的几何（PointZ / PolylineZM / PolygonZ 等）；\n  - 自相交面、零面积面、重复点；\n  - 空几何（空 shape record）；\n  - 断线/未闭合环、坐标越界；\n  - 缺失 `.shx` / `.dbf`、记录数与图形数不一致；\n  - 超长字段名 / 非法字段类型。\n- 每个样例配断言：能读取（不崩溃、不 `unwrap` panic）+ 产生**预期 loss notice**（类型、条数、可解释信息）；\n- 生成脚本或说明：如何重建样例（避免二进制不可审计）；\n- 测试文件 `dirty.rs`：`cargo test -p hgis-data dirty` 可独立筛选运行。\n\n## 验收标准\n\n- [ ] 全部样例可读，不崩溃（无 panic / 无未处理错误）；\n- [ ] 每个样例产生预期 loss notice（断言具体类型与数量，而非仅「有告警」）；\n- [ ] 样例来源与许可已登记（自造数据，或注明可再分发许可）；\n- [ ] 样例体积可控（总量建议 < 1 MB）；\n- [ ] 若发现读取器缺陷，单独开 Issue 记录并在本 Issue 关联（不在本任务里顺手大改读取器）；\n- [ ] `cargo test -p hgis-data dirty` 与 `cargo xtask ci` 全绿。\n\n## 参考位置与实现提示\n\n- `crates/hgis-data/src/shp/`（读取与 loss notice 生成）\n- `crates/hgis-data/src/lib.rs`（`DataError` / loss notice 类型）\n- 现有测试：`crates/hgis-data/tests/`\n- 提示：先跑一遍现有测试看 loss notice 的现有类型与文案，再决定断言粒度；GBK 样例需确保测试不依赖系统 locale；断线/空几何要覆盖「跳过还是占位」的既定口径。\n\n## 评审重点\n\n- 容错策略是否与既有口径一致（不是「吞掉错误」）；\n- 测试数据是否可审计、许可清晰、体积可控；\n- 断言是否验证行为而非实现细节；\n- 发现的新缺陷是否被记录而非掩盖。"
+    },
+    {
+      "task_id": "T1006",
+      "title": "[T1006] 连接与汇总（属性连接 / 一对多 / 汇总统计）",
+      "labels": [
+        "area/data",
+        "difficulty/medium",
+        "help wanted"
+      ],
+      "milestone": "P1 制图 MVP",
+      "verify": [
+        "cargo test -p hgis-data join",
+        "cargo xtask ci"
+      ],
+      "branch": "feat/T1006-join-summary",
+      "body": "## 任务信息\n\n| 项 | 内容 |\n| --- | --- |\n| 任务 ID | `T1006` |\n| 阶段 / Epic | P1 制图 MVP · E10 工程与地图文档 |\n| 规模 | M（约 3 天） |\n| 建议角色 | 数据工程师 |\n| 依赖 | T0027 ✅（属性表 / GeoArrow 模型） |\n| 验收命令 | `cargo test -p hgis-data join` |\n\n## 背景\n\n属性表需要按公共字段连接外部表（Join），并支持汇总统计（Summary Statistics）。ArcMap 的「连接」是一对多、可移除、可恢复的视图层能力，而不是改写原表；实现上应下推到列式数据层并带缓存，避免每次查询重新连接。\n\n## 交付物\n\n- 属性连接：按源字段 ↔ 目标字段连接，支持一对多（目标行数膨胀，记录重复来源行标识）；\n- 连接状态：描述连接来源、键字段、基数、是否有效；供 UI 显示（如「已连接 xxx.dbf」）；\n- 移除连接：移除后恢复原表（原表数据不被改写）；\n- 汇总统计：`count / sum / mean / min / max / std`（分组可选），输出为新的统计表；\n- 字段别名：连接后同名字段的重命名/别名规则（明确且可预测）；\n- 缓存与失效：连接结果缓存，源表版本变化时失效；\n- 空值与类型语义：null 键不匹配、数值类型提升、字符串/数值键兼容规则写进文档与测试；\n- 测试：一对多、空值、类型提升、移除恢复、缓存失效、10 万行连接性能断言。\n\n## 验收标准\n\n- [ ] 一对多连接语义正确（行数、来源标识、顺序可预测）；\n- [ ] 连接可移除并恢复原表（原表行数与内容不变，有测试）；\n- [ ] 空值与类型提升语义有测试与文档说明；\n- [ ] 10 万行连接 < 1s（测试或基准断言，记录机器信息）；\n- [ ] 缓存命中不重算，源表变更后失效（计数断言）；\n- [ ] `cargo test -p hgis-data join` 与 `cargo xtask ci` 全绿。\n\n## 参考位置与实现提示\n\n- `crates/hgis-data/src/table/`（列式表模型、分页/排序）\n- `crates/hgis-data/src/model/`（字段类型、值类型）\n- `docs/17-可扩展架构与长期演进规划.md`（列式与查询下推）\n- 提示：先用哈希连接（Hash Join）建索引，注意保留源行序号以便移除后恢复；缓存键用「连接定义 + 源表版本指纹」。\n\n## 评审重点\n\n- 空值/类型提升语义是否与 ArcMap 口径一致或有明确说明；\n- 内存上限（大表连接是否流式/分块，是否物化全量）；\n- 缓存失效正确性（源表更新后不能返回旧连接）；\n- 移除连接是否真的无副作用。"
+    },
+    {
+      "task_id": "T1012",
+      "title": "[T1012] 分级算法库（等间隔 / 分位数 / 自然断点 / 标准差等）",
+      "labels": [
+        "area/gp",
+        "difficulty/medium",
+        "help wanted"
+      ],
+      "milestone": "P1 制图 MVP",
+      "verify": [
+        "cargo test -p hgis-map classification",
+        "cargo xtask ci"
+      ],
+      "branch": "feat/T1012-classification",
+      "body": "## 任务信息\n\n| 项 | 内容 |\n| --- | --- |\n| 任务 ID | `T1012` |\n| 阶段 / Epic | P1 制图 MVP · E11 符号系统 |\n| 规模 | M（约 3 天） |\n| 建议角色 | GP / 算法工程师 |\n| 依赖 | T0027 ✅（属性表 / 值模型） |\n| 验收命令 | `cargo test -p hgis-map classification` |\n\n## 背景\n\n专题分级（Choropleth）需要稳定的分级算法：等间隔、分位数、自然断点（Jenks）、标准差、几何间隔、手动断点。分级结果直接影响地图表达，数值稳健性（重复值、NaN、极端值、全相同值）与可复现性必须可测试。\n\n## 交付物\n\n- 分级算法实现（`crates/hgis-map/src/classification.rs` 或子模块）：\n  - 等间隔（Equal Interval）\n  - 分位数（Quantile）\n  - 自然断点（Jenks：说明采用 Fisher-Jenks 动态规划还是 Jenks-Caspall 启发式及取舍）\n  - 标准差（Standard Deviation）\n  - 几何间隔（Geometric Interval）\n  - 手动断点（Manual Breaks，含校验）\n- 样本加速：大数据先抽样再精确优化（如百万值），并说明抽样对结果的影响与开关；\n- 统一接口：输入数值切片 + 分类数 → 断点数组 + 每级统计；NaN / null 处理规则明确；\n- 测试：与参考实现（numpy / QGIS 口径或手工可验证的小样例）对照，误差在阈值内；边界覆盖（全相同值、重复值、NaN、分类数 > 唯一值数、空输入）；\n- 百万值 < 500 ms 的性能测试或基准。\n\n## 验收标准\n\n- [ ] 各算法结果与参考实现一致（误差阈值写进测试，并注明参考来源）；\n- [ ] 边界情况均有测试：全相同值、重复值、NaN、空输入、分类数超过唯一值数、手动断点乱序/重复；\n- [ ] 百万值分级 < 500 ms（测试或基准断言）；\n- [ ] 结果确定（同一输入多次运行一致，无随机依赖）；\n- [ ] 公共 API 有 rustdoc，算法口径写入 `docs/`；\n- [ ] `cargo test -p hgis-map classification` 与 `cargo xtask ci` 全绿。\n\n## 参考位置与实现提示\n\n- `crates/hgis-map/src/lib.rs`\n- `crates/hgis-data/src/model/`（值/字段类型）\n- 提示：Jenks 动态规划复杂度 O(k·n²)，n 大时必须抽样或做矩阵优化；先把小样例（n ≤ 50）与手工可验证的参考值对齐，再加抽样与性能。\n\n## 评审重点\n\n- 数值稳健性（浮点误差、NaN、极值、整数溢出）；\n- 算法复杂度与内存（百万值的矩阵/数组分配）；\n- 抽样策略是否可复现、是否可关闭；\n- 与参考实现的口径差异是否在文档说明。"
+    },
+    {
+      "task_id": "T1040",
+      "title": "[T1040] 属性表 UI（虚拟化表格 / 分页取数 / 排序筛选）",
+      "labels": [
+        "area/swift",
+        "difficulty/hard",
+        "help wanted"
+      ],
+      "milestone": "P1 制图 MVP",
+      "verify": [
+        "./apps/HGIS/scripts/test.sh",
+        "cargo xtask ci"
+      ],
+      "branch": "feat/T1040-attribute-table-ui",
+      "body": "## 任务信息\n\n| 项 | 内容 |\n| --- | --- |\n| 任务 ID | `T1040` |\n| 阶段 / Epic | P1 制图 MVP · E13 属性表与选择 |\n| 规模 | L（约 8 天） |\n| 建议角色 | Swift 应用工程师 |\n| 依赖 | T0027 ✅（属性表模型与分页接口） |\n| 验收命令 | `./apps/HGIS/scripts/test.sh` + 性能脚本 |\n\n## 背景\n\n属性表是桌面 GIS 的核心视图：100 万行也要能流畅滚动与排序。不能用 SwiftUI `List` 直接装全量数据，需要虚拟化表格 + 后台分页取数 + 取消过期请求，并与地图选择联动。\n\n## 交付物\n\n- 虚拟化表格：`NSTableView`（或等价虚拟化容器）按可见行取数，行高固定/可变支持；\n- 分页取数：后台按页请求（复用 `hgis-data` 分页接口），过期请求取消（滚动/排序/筛选变化时）；\n- 排序：列头点击排序（升/降/无），排序在数据层完成，不排已加载页；\n- 筛选：基础条件筛选（可选：按表达式或按选择集）；\n- 列宽调整、列冻结（或至少保持左侧行号/首列固定）、行号显示；\n- 查找：⌘F 查找定位（可先做当前已加载/按页查找）；\n- 选择联动：表选中行 ↔ 地图要素高亮（通过引擎命令/事件，不直接改地图状态）；\n- 测试与性能脚本：滚动帧率/排序耗时测量脚本，附机器信息与结果。\n\n## 验收标准\n\n- [ ] 100 万行滚动流畅（目标 60fps；附性能脚本输出与机器信息）；\n- [ ] 排序 < 1 s（数据层排序，附实测输出）；\n- [ ] 滚动/排序/筛选时不阻塞主线程，过期分页请求被取消（日志或计数证明）；\n- [ ] 选择联动双向正确（表选 → 地图高亮；地图选 → 表定位）；\n- [ ] 深浅色、空表、全空列、超宽列显示正常；\n- [ ] `./apps/HGIS/scripts/test.sh` 通过，`cargo xtask ci` 全绿。\n\n## 参考位置与实现提示\n\n- `apps/HGIS/Sources/HGIS/`、`apps/HGIS/Sources/HGISKit/`\n- `crates/hgis-data/src/table/`（分页、排序、筛选接口）\n- `docs/18-团队任务分配与代码质量把控.md`（界面约定：Apple 原生 + 磨砂玻璃）\n- 提示：先做「固定 10 万行假数据 + 虚拟化滚动」验证性能模型，再接真实数据层分页；排序/筛选一定要在数据层做，Swift 侧只保留当前页缓存。\n\n## 评审重点\n\n- 虚拟化实现是否真的只创建可见行（避免行复用/高度计算陷阱）；\n- 异步取数与取消（滚动快速拖动时的竞态）；\n- 是否在 Swift 侧复制了业务状态（应通过引擎命令/事件）；\n- 可访问性与键盘导航（方向键、Tab、复制单元格）。"
+    },
+    {
+      "task_id": "T1043",
+      "title": "[T1043] 字段统计与汇总（后台计算 / 缓存 / 直方图数据）",
+      "labels": [
+        "area/data",
+        "difficulty/medium",
+        "help wanted"
+      ],
+      "milestone": "P1 制图 MVP",
+      "verify": [
+        "cargo test -p hgis-data stats",
+        "cargo xtask ci"
+      ],
+      "branch": "feat/T1043-field-stats",
+      "body": "## 任务信息\n\n| 项 | 内容 |\n| --- | --- |\n| 任务 ID | `T1043` |\n| 阶段 / Epic | P1 制图 MVP · E13 属性表与选择 |\n| 规模 | M（约 3 天） |\n| 建议角色 | 数据工程师 |\n| 依赖 | T0027 ✅（属性表 / 值模型） |\n| 验收命令 | `cargo test -p hgis-data stats` |\n\n## 背景\n\n属性表的列统计（min/max/mean/std/null 数/唯一值/分位数）、分级符号化（T1012）与直方图都需要字段级统计。大表不能同步阻塞 UI，必须后台计算、可取消、可缓存，并且统计口径（空值、NaN、日期）要可复现。\n\n## 交付物\n\n- 字段统计：数值字段（min/max/mean/std/中位数/分位数/null 数/唯一值数）、文本字段（唯一值、最长/最短、空值数）、日期字段（min/max 范围、空值数）；\n- 直方图数据：等宽分箱（箱数可配置），输出 bin 边界与计数；\n- 后台计算：支持异步任务 + 进度上报 + 取消（`CancellationToken`），不阻塞调用线程；\n- 缓存：键 = 字段指纹 + 表版本；命中不重算；源表变更后失效；\n- 口径文档：空值、NaN、全空列、日期与时区、唯一值计数的内存策略写入 `docs/`；\n- 测试：空表、全空列、含 NaN、含极值、日期字段、缓存命中/失效、取消后不返回部分结果。\n\n## 验收标准\n\n- [ ] 数值/文本/日期字段统计结果与参考值一致（测试断言，含分位数算法说明）；\n- [ ] 空表、全空列、NaN、极值等边界情况正确（不 panic、不返回 NaN 污染）；\n- [ ] 后台计算不阻塞（异步任务 + 进度 + 可取消，有测试）；\n- [ ] 缓存命中不重算，源表变更后失效（计数断言）；\n- [ ] 唯一值统计有内存上限策略（如超限近似或报错，需明确）；\n- [ ] `cargo test -p hgis-data stats` 与 `cargo xtask ci` 全绿。\n\n## 参考位置与实现提示\n\n- `crates/hgis-data/src/table/`（列访问、值类型）\n- `crates/hgis-core/src/`（取消令牌、内存预算）\n- `docs/17-可扩展架构与长期演进规划.md`（列式与查询下推）\n- 提示：分位数算法（如 t-digest 或精确排序）先选精确实现并注明复杂度；唯一值计数用哈希集合时要设上限，避免大表爆内存。\n\n## 评审重点\n\n- 统计口径与参考实现一致性（尤其分位数、std 的样本/总体口径）；\n- 取消与进度是否真正生效，取消后是否返回半成品；\n- 缓存键与失效正确性；\n- 内存上限（唯一值集合、直方图分箱）。"
+    }
+  ]
+}

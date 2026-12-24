@@ -48,6 +48,21 @@ python3 scripts/github_bootstrap.py
 
 脚本依赖已登录的 `gh` CLI，对 `chao-a-chao/HGIS` 有 write 权限即可；标签/Issue 创建使用仓库 `repo` 权限；创建 Project 需要 `project` 权限。
 
+### 2.1.1 同步团队任务 Issue（docs/18 §2.1）
+
+```bash
+# 预演
+python3 scripts/github_sync_tasks.py --dry-run
+
+# 创建/补齐标签（area/engine、area/gp）、里程碑（P0 底座打通 / P1 制图 MVP）与 13 个任务 Issue
+python3 scripts/github_sync_tasks.py
+
+# 需要直接指派给某人时（默认不指派，留 help wanted 等待认领）
+python3 scripts/github_sync_tasks.py --assignee <github-username>
+```
+
+数据源 `plan/team-task-issues.json`，按 Issue 标题幂等去重；已创建的任务 Issue 为 #13–#25（映射见 docs/18 §2.1）。
+
 ### 2.2 Project 看板
 
 创建 GitHub Projects（v2）Board，建议列：
