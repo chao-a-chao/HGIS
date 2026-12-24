@@ -6,10 +6,13 @@
 //! - [`session`]：Session/Project 模型与事件（T0040）——工程元数据、图层集合、选择状态、视图状态、
 //!   `EngineEvent`、可序列化快照与事件重放（引擎状态唯一事实来源）；
 //! - [`command`]：命令注册表与命令总线（T0041）——`CommandId`、参数 schema、`CommandRegistry`、
-//!   `CommandBus`（同步/异步执行、取消与进度、确认标记、事件订阅、失败回滚）。
+//!   `CommandBus`（同步/异步执行、取消与进度、确认标记、事件订阅、失败回滚）；
+//! - [`undo`]：Undo/Redo 事务框架（T0042）——`begin/commit/rollback` 嵌套事务、逆事件、历史栈、
+//!   容量/内存上限淘汰、合并规则、撤销/重做事件通知。
 
 pub mod command;
 pub mod session;
+pub mod undo;
 
 pub use command::{
     AsyncCommand, CommandBus, CommandContext, CommandHandler, CommandId, CommandMetadata,
@@ -18,6 +21,10 @@ pub use command::{
 };
 pub use session::{
     EngineEvent, LayerEntry, LayerId, Project, Selection, Session, StateSnapshot, ViewState,
+};
+pub use undo::{
+    DEFAULT_MAX_BYTES, DEFAULT_MAX_ENTRIES, HistoryAction, HistoryLimits, HistoryOutcome,
+    HistorySummary, UndoStack,
 };
 
 /// 本 crate 在分层架构中的层级（L5）。

@@ -643,6 +643,16 @@ epics:
         deliverable: 事务边界、逆操作、历史栈、合并、事件通知
         acceptance: 嵌套事务回滚正确；撤销后状态快照一致
         verify: cargo test -p hgis-engine undo
+        status: done
+        note: >-
+          hgis-engine 新增 undo 模块（undo.rs / undo/tests.rs 16 测试）：UndoStack（begin/begin_mergeable/commit/rollback，
+          嵌套事务：内层提交并入外层、内层回滚不影响外层、外层回滚丢弃内层；空事务不记录）；逆事件推导 invert_event
+          覆盖 7 种 EngineEvent（同 crate 穷尽匹配，新增事件编译期强制补齐）；撤销/重做/回滚后与目标快照精确比较，
+          next_layer_id 空洞场景以 Session::restore_snapshot 兜底；Undo/Redo 双栈，新提交清空 Redo；HistoryLimits
+          （默认 100 条 / 16MiB 估算字节）超限最旧优先淘汰且至少保留最新一条；按 merge_key 合并连续同类事务
+          （Redo 非空不合并）；HistoryOutcome 返回实际应用事件；CommandBus::execute_in_transaction / undo / redo
+          集成并发布事件给订阅者；docs/22 口径；cargo xtask ci 全绿。
+        done_at: 2026-12-24
       - id: T0043
         title: Swift Bridge 与状态 Store
         size: M

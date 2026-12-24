@@ -37,6 +37,7 @@
 | [docs/19-点线面基础绘制口径.md](docs/19-点线面基础绘制口径.md) | 图元绘制（实例化点、GPU 线扩展、earcut 面带洞、解析 AA）的 API、着色器口径、测试与基准 |
 | [docs/20-引擎会话与事件口径.md](docs/20-引擎会话与事件口径.md) | 引擎 Session/Project、EngineEvent、状态快照与事件重放（T0040）；契约见 [docs/adr/0001](docs/adr/0001-engine-command-event-undo.md) |
 | [docs/21-命令注册表与命令总线口径.md](docs/21-命令注册表与命令总线口径.md) | 命令 ID、参数 schema、注册表、同步/异步命令总线、确认标记、取消与进度（T0041） |
+| [docs/22-UndoRedo事务框架口径.md](docs/22-UndoRedo事务框架口径.md) | 嵌套事务、逆事件、Undo/Redo 双栈、容量/内存上限、合并规则与事件通知（T0042） |
 | [plan/backlog.yaml](plan/backlog.yaml) | 机器可读任务清单（唯一事实来源，含 deliverable / acceptance / verify / deps / status） |
 | [plan/progress.md](plan/progress.md) | 进度看板（由 `ruby plan/tools/plan.rb board` 生成） |
 | [plan/automation-prompt.md](plan/automation-prompt.md) | 定时任务提示词与细化模式说明 |

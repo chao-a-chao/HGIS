@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::session::{EngineEvent, LayerEntry, Session, ViewState};
+use crate::undo::{HistoryOutcome, UndoStack};
 
 /// 稳定的命令 ID（小写字母/数字/`.`/`_`/`-`，1–64 字符，如 `layer.add`），与显示名/分类/图标等元数据分离。
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -1054,6 +1055,69 @@ impl CommandBus {
         })
     }
 
+    /// 在事务中执行命令（T0042）：`history.begin` → 执行命令 → 成功 `history.commit`，失败 `history.rollback`。
+    ///
+    /// 事务标签取命令元数据的 `title`；失败的命令（校验失败、处理器错误、确认缺失）不会留下历史记录，
+    /// 事务栈保持调用前深度。
+    pub fn execute_in_transaction(
+        &self,
+        session: &mut Session,
+        history: &mut UndoStack,
+        command: &CommandId,
+        params: Value,
+        options: &ExecuteOptions,
+    ) -> Result<CommandOutcome> {
+        let title = self
+            .registry
+            .get(command)
+            .ok_or_else(|| HgisError::InvalidInput(format!("未知命令：{command}")))?
+            .metadata()
+            .title
+            .clone();
+        history.begin(session, title)?;
+        match self.execute(session, command, params, options) {
+            Ok(outcome) => {
+                if let Err(err) = history.commit(session) {
+                    if let Ok(rollback) = history.rollback(session) {
+                        self.publish(&rollback.events);
+                    }
+                    return Err(err);
+                }
+                Ok(outcome)
+            }
+            Err(err) => {
+                let _ = history.rollback(session);
+                Err(err)
+            }
+        }
+    }
+
+    /// 撤销最近一条历史并通知订阅者（返回 `None` 表示无可撤销记录）。
+    pub fn undo(
+        &self,
+        session: &mut Session,
+        history: &mut UndoStack,
+    ) -> Result<Option<HistoryOutcome>> {
+        let outcome = history.undo(session)?;
+        if let Some(outcome) = &outcome {
+            self.publish(&outcome.events);
+        }
+        Ok(outcome)
+    }
+
+    /// 重做最近一次撤销并通知订阅者（返回 `None` 表示无可重做记录）。
+    pub fn redo(
+        &self,
+        session: &mut Session,
+        history: &mut UndoStack,
+    ) -> Result<Option<HistoryOutcome>> {
+        let outcome = history.redo(session)?;
+        if let Some(outcome) = &outcome {
+            self.publish(&outcome.events);
+        }
+        Ok(outcome)
+    }
+
     /// 公共前置检查：未知命令、确认标记、参数校验、预取消检查。
     fn prepare_call(
         &self,
@@ -1078,7 +1142,7 @@ impl CommandBus {
         Ok((Arc::clone(spec.handler()), resolved))
     }
 
-    fn publish(&self, events: &[EngineEvent]) {
+    pub(crate) fn publish(&self, events: &[EngineEvent]) {
         if events.is_empty() {
             return;
         }

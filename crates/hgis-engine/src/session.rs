@@ -391,6 +391,14 @@ impl Session {
         })
     }
 
+    /// 用快照精确替换当前状态但保留事件日志（供 Undo/Redo 在逆事件结果与快照不一致时兜底）。
+    pub(crate) fn restore_snapshot(&mut self, snapshot: &StateSnapshot) -> Result<()> {
+        let mut restored = Self::from_snapshot(snapshot)?;
+        restored.events = std::mem::take(&mut self.events);
+        *self = restored;
+        Ok(())
+    }
+
     /// 当前状态快照。
     pub fn snapshot(&self) -> StateSnapshot {
         StateSnapshot {
