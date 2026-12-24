@@ -434,6 +434,21 @@ epics:
         deliverable: 分页 API、列裁剪、排序/筛选下推、总行数、行定位
         acceptance: 100 万行分页首屏 < 100ms；排序 < 1s
         verify: cargo test -p hgis-data table
+        status: done
+        note: >-
+          新增 table 模块（mod.rs、tests.rs）：Table 以列式 FeatureCollection 为物化快照，提供 TableQuery
+          （属性谓词、bbox、列裁剪、排序、page/page_size）、TablePage（投影 Schema、当前页 TableRow、offset、
+          total_rows、page_count、has_more、filtered、sorted）、TableRow（row_index 源行号、fid、投影列值）；
+          from_provider_filtered 将 ScanFilter（bbox/谓词/fields/limit）下推到 DataProvider::scan，以 std Wake
+          线程唤醒阻塞驱动流合并批次并仅物化投影列（limit=0 保留投影 Schema/CRS）；查询实现逐行谓词/bbox 过滤、
+          按请求顺序的列裁剪（重复/未知列校验、允许空列仅返回行定位信息）、偏移分页与溢出校验；排序支持多列与
+          asc/desc、空值默认靠后/nulls_first、bool/int/float/字符串/二进制比较（-0.0==0.0、NaN 最大、相同键按源
+          行号兜底），单列数值/布尔走有序键快路径（sort_unstable 三元组），排序索引按规格缓存（上限 8 组，
+          可观测/清空）；行定位提供 row_at/fid_at 与 locate_fid（有序 fid 二分、乱序惰性哈希、无 fid 返回 None）；
+          百万行性能测试（Int64/Int32/Float64 + Point + fid）debug 下首屏/深分页 <100ms、Float64 降序排序 <1s、
+          缓存命中分页 <100ms、Int64 排序 <1s；新增 7 项测试；文档 docs/10-属性表分页与排序口径.md；
+          cargo xtask ci 全绿（175 项 nextest）。
+        done_at: 2026-12-24
       - id: T0028
         title: 空间索引与磁盘缓存
         size: M

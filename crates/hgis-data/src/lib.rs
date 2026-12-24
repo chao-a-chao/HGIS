@@ -10,6 +10,7 @@ pub mod model;
 pub mod provider;
 pub mod raster;
 pub mod shp;
+pub mod table;
 
 #[cfg(feature = "gdal")]
 pub mod gdal;
@@ -36,6 +37,9 @@ pub use raster::{
     GeoTransform, HttpRangeSource, OverviewInfo, OverviewLevelSummary, OverviewOptions,
     RangeReader, RasterData, RasterDataType, RasterLevelInfo, RasterTile, RasterView, RasterWindow,
     Resampling, TileCacheStats,
+};
+pub use table::{
+    DEFAULT_PAGE_SIZE, MAX_SORT_CACHE, SortKey, Table, TablePage, TableQuery, TableRow,
 };
 
 /// 本 crate 在分层架构中的层级（L2）。
