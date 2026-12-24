@@ -573,8 +573,13 @@ dependencies = [
 name = "hgis-data"
 version = "0.1.0"
 dependencies = [
+ "futures-core",
  "hgis-core",
  "hgis-geom",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
 ]
 
 [[package]]

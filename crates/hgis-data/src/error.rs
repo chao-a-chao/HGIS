@@ -16,13 +16,22 @@ pub enum DataError {
     InvalidSelection(String),
     #[error("追加要素失败: {0}")]
     Append(String),
+    #[error("扫描过滤无效: {0}")]
+    InvalidFilter(String),
+    #[error("扫描请求无效: {0}")]
+    InvalidRequest(String),
+    #[error("操作已取消")]
+    Cancelled,
     #[error("几何错误: {0}")]
     Geom(#[from] GeomError),
 }
 
 impl From<DataError> for HgisError {
     fn from(value: DataError) -> Self {
-        HgisError::InvalidInput(value.to_string())
+        match value {
+            DataError::Cancelled => HgisError::Cancelled,
+            other => HgisError::InvalidInput(other.to_string()),
+        }
     }
 }
 

@@ -1,24 +1,24 @@
 # HGIS 进度看板
 
 > 本文件由 `ruby plan/tools/plan.rb board` 从 `plan/backlog.yaml` 生成，请勿手工编辑。
-> 最近生成：2026-12-24 10:05（Asia/Shanghai）
+> 最近生成：2026-12-24 10:10（Asia/Shanghai）
 
 ## 总进度
 
 | 指标 | 数值 |
 | --- | --- |
 | 任务总数 | 193 |
-| 已完成 | 14（7.3%） |
+| 已完成 | 15（7.8%） |
 | 进行中 | 0 |
 | 待验收 | 0 |
 | 阻塞 | 0 |
-| 当前可执行 | 8 |
+| 当前可执行 | 11 |
 
 ## 分阶段进度
 
 | 阶段 | 名称 | 总数 | 完成 | 进行中 | 阻塞 | 待验收 | 完成率 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P0 | 底座打通 | 43 | 14 | 0 | 0 | 0 | 32.6% |
+| P0 | 底座打通 | 43 | 15 | 0 | 0 | 0 | 34.9% |
 | P1 | 制图 MVP | 57 | 0 | 0 | 0 | 0 | 0.0% |
 | P2 | 编辑 + 核心地理处理 | 45 | 0 | 0 | 0 | 0 | 0.0% |
 | P3 | 扩展模块全量 | 28 | 0 | 0 | 0 | 0 | 0.0% |
@@ -28,7 +28,10 @@
 
 | ID | 阶段 | 任务 | 大小 | 验证 |
 | --- | --- | --- | --- | --- |
-| T0021 | P0 | DataProvider 抽象与扫描接口 | M | `cargo test -p hgis-data provider` |
+| T0022 | P0 | Shapefile 读取 | L | `cargo test -p hgis-data shp` |
+| T0023 | P0 | GeoPackage 读取 | L | `cargo test -p hgis-data gpkg` |
+| T0024 | P0 | GeoJSON 与 CSV 流式读取 | M | `cargo test -p hgis-data geojson csv` |
+| T0025 | P0 | GeoTIFF 读取与概览金字塔 | L | `cargo test -p hgis-data raster` |
 | T0026 | P0 | GDAL 兼容层打包与 FileGDB 读取 | L | `./packaging/check_gdal.sh && cargo test -p hgis-data --features gdal fgdb` |
 | T0027 | P0 | 属性表分页与排序下推 | M | `cargo test -p hgis-data table` |
 | T0028 | P0 | 空间索引与磁盘缓存 | M | `cargo test -p hgis-data index` |
@@ -39,6 +42,7 @@
 
 ## 最近完成
 
+- T0021 DataProvider 抽象与扫描接口（2026-12-24）
 - T0020 GeoArrow 要素模型与 FeatureCollection（2026-12-24）
 - T0015 中国坐标系测试集与校验（2026-12-24）
 - T0014 测地量算（2026-12-24）
@@ -58,7 +62,7 @@
 
 - **E00 工程与协作底座**：7/7
 - **E01 几何与坐标**：6/6
-- **E02 数据层 MVP**：1/9
+- **E02 数据层 MVP**：2/9
 - **E03 渲染底座**：0/8
 - **E04 引擎与桥接**：0/4
 - **E05 应用壳 MVP**：0/5

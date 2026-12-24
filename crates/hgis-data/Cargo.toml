@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+futures-core = "0.3"
 hgis-core.workspace = true
 hgis-geom.workspace = true
 serde.workspace = true
@@ -13,3 +14,4 @@ thiserror.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+tokio.workspace = true

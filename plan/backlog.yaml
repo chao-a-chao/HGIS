@@ -289,6 +289,22 @@ epics:
         deliverable: trait 定义、ScanFilter（bbox/属性/字段裁剪/limit）、异步流、取消、进度
         acceptance: 用内存 provider 验证过滤下推与取消响应
         verify: cargo test -p hgis-data provider
+        status: done
+        note: >-
+          新增 provider 模块与 DataError::InvalidFilter/InvalidRequest/Cancelled（取消映射为 HgisError::Cancelled）：
+          DataProvider trait（schema/extent/crs/row_count/scan，Send+Sync 可作 trait object）；BoxStream 异步批次流、
+          FeatureBatch（批次序号/集合/已检查行数/总行数）、ScanRequest（过滤 + CancellationToken + batch_size +
+          进度回调，默认批次 65536）；ScanFilter 支持 bbox、属性谓词（CompareOp 六种运算 + IsNull/IsNotNull +
+          And/Or/Not，空值 SQL 式语义、NaN 全不匹配、整数精确比较、混合数值提升 f64）、字段裁剪（按请求顺序输出、
+          保留几何/要素 ID/CRS、支持仅几何）、limit（过滤后生效、达到上限即停扫、limit 0 不产出批次），
+          validate/project_schema 校验字段存在/类型兼容/重复/与几何字段冲突/bbox 有限；ScanProgress 进度快照
+          （rows_scanned/rows_matched/rows_emitted/batches_emitted/total_rows/finished/fraction）与回调；
+          InMemoryProvider 参考实现：bbox 与数据范围不相交整体剪枝、逐行几何外包矩形相交、属性谓词下推、
+          只物化裁剪列、limit 提前截断、惰性拉取逐批产出、取消（扫描前/批次间/进度回调中）返回 Cancelled 且不再检查行、
+          结束/取消/出错时写入 ScanStats（last_stats 可断言）并回调最终进度；新增 13 项 provider 测试（元数据与全量扫描、
+          分批与进度、bbox 过滤与整体剪枝、谓词与空值语义、字段裁剪、limit、取消前后与批次间、请求/过滤校验、
+          跨类型比较、NaN 与空集合、空值几何/trait object/惰性拉取、访问器）；cargo xtask ci 全绿（129 项 nextest）。
+        done_at: 2026-12-24
       - id: T0022
         title: Shapefile 读取
         size: L

@@ -4,12 +4,17 @@
 
 pub mod error;
 pub mod model;
+pub mod provider;
 
 pub use error::{DataError, Result};
 pub use model::{
     Bitmap, BitmapBuilder, Column, ColumnBuilder, CoordDim, Feature, FeatureCollection,
     FeatureCollectionBuilder, Field, FieldType, GeometryArray, GeometryArrayBuilder, RowIter,
     RowView, Scalar, Schema,
+};
+pub use provider::{
+    BoxStream, CompareOp, DataProvider, FeatureBatch, InMemoryProvider, Predicate,
+    ProgressCallback, PushdownPlan, ScanFilter, ScanProgress, ScanRequest, ScanStats,
 };
 
 /// 本 crate 在分层架构中的层级（L2）。
