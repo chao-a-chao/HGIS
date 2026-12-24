@@ -11,12 +11,14 @@
 pub mod filter;
 pub mod memory;
 pub mod progress;
+pub(crate) mod streaming;
 #[cfg(test)]
 mod tests;
 
 pub use filter::{CompareOp, Predicate, ScanFilter};
 pub use memory::{InMemoryProvider, PushdownPlan, ScanStats};
 pub use progress::{ProgressCallback, ScanProgress, progress_callback};
+pub use streaming::{StreamScanPlan, StreamScanStats};
 
 use std::pin::Pin;
 use std::task::{Context, Poll};

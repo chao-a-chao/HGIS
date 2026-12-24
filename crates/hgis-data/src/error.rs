@@ -24,6 +24,10 @@ pub enum DataError {
     InvalidShapefile(String),
     #[error("GeoPackage 无效: {0}")]
     InvalidGeoPackage(String),
+    #[error("GeoJSON 无效: {0}")]
+    InvalidGeoJson(String),
+    #[error("CSV 无效: {0}")]
+    InvalidCsv(String),
     #[error("SQLite 错误: {0}")]
     Sqlite(String),
     #[error("I/O 错误: {0}")]

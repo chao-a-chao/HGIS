@@ -196,9 +196,25 @@ impl Predicate {
 
     /// 对一行求值（未通过校验的谓词遇到未知字段返回 `false`，不 panic）。
     pub fn matches(&self, row: &RowView<'_>) -> bool {
+        self.matches_with(&|field| row.get(field))
+    }
+
+    /// 对一组属性值求值（用于不构造行视图的流式扫描；未知字段按空值处理）。
+    pub fn matches_attributes(&self, schema: &Schema, attributes: &[Scalar]) -> bool {
+        self.matches_with(&|field| {
+            schema
+                .field_index(field)
+                .and_then(|index| attributes.get(index).cloned())
+        })
+    }
+
+    fn matches_with<F>(&self, get: &F) -> bool
+    where
+        F: Fn(&str) -> Option<Scalar>,
+    {
         match self {
             Self::Compare { field, op, value } => {
-                let Some(actual) = row.get(field) else {
+                let Some(actual) = get(field) else {
                     return false;
                 };
                 if actual.is_null() {
@@ -206,11 +222,11 @@ impl Predicate {
                 }
                 compare_scalars(&actual, value).is_some_and(|ordering| op.apply(ordering))
             }
-            Self::IsNull { field } => matches!(row.get(field), Some(Scalar::Null)),
-            Self::IsNotNull { field } => row.get(field).is_some_and(|value| !value.is_null()),
-            Self::And(children) => children.iter().all(|child| child.matches(row)),
-            Self::Or(children) => children.iter().any(|child| child.matches(row)),
-            Self::Not(child) => !child.matches(row),
+            Self::IsNull { field } => matches!(get(field), Some(Scalar::Null)),
+            Self::IsNotNull { field } => get(field).is_some_and(|value| !value.is_null()),
+            Self::And(children) => children.iter().all(|child| child.matches_with(get)),
+            Self::Or(children) => children.iter().any(|child| child.matches_with(get)),
+            Self::Not(child) => !child.matches_with(get),
         }
     }
 }

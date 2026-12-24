@@ -361,6 +361,24 @@ epics:
         deliverable: simd-json 流式、NDJSON、CSV 类型推断（前导零保持文本）、BOM/编码
         acceptance: 大文件流式读取内存平稳；类型推断样例通过
         verify: cargo test -p hgis-data geojson csv
+        status: done
+        note: >-
+          新增 geojson 与 csv 模块、共用 provider/streaming 流式扫描内核与 DataError::InvalidGeoJson/InvalidCsv
+          （离线缓存无 simd-json/csv crate，使用已缓存 serde_json 逐要素解析 + 自研字节级 JSON 分词器与 RFC 4180
+          CSV 状态机，语义与流式内存特性一致）：GeoJSON 支持 FeatureCollection（features 数组逐要素流式读取）、
+          NDJSON、顶层 Feature/要素数组/裸几何，UTF-8 BOM，GeometryCollection 同质压平、Z 降级、null/空坐标为空几何；
+          前 N 要素（默认 1000）推断 Schema：属性顺序按首次出现保留、Bool/Int64/Float64/Utf8 合并（Int+Float→Float，
+          冲突→Utf8，数组/对象转 JSON 文本）、字段重命名、混合几何族保留首族并置空其余、CRS 兼容旧式 crs 成员并
+          归一化 EPSG（缺省 EPSG:4326）；CSV 支持 BOM 优先（UTF-8/UTF-16LE/BE）与显式编码（GBK 等经 encoding_rs
+          增量解码）、分隔符自动探测（, \t ; |）、引号/转义/字段内换行/CRLF/空行、表头清洗、前 N 行类型推断
+          （前导零保持文本、true/false→Bool、Int+Float→Float、冲突→Utf8、全空→Utf8）、短行补空/长行忽略；
+          两者共用 StreamingScan：逐行按需读取（惰性、内存受批次约束）、bbox/谓词/字段裁剪/limit/取消/进度/
+          StreamScanStats，整层读取返回 warnings；GeoJsonProvider/CsvProvider 实现 DataProvider（extent/row_count
+          流式返回 None）；新增 14 项测试（GeoJSON 7：FeatureCollection 与推断、NDJSON 几何与集合、混合族/重命名/
+          BOM、错误与空输入、Provider 流式下推与取消、大文件惰性、选项；CSV 7：类型推断与前导零、引号换行与参差行、
+          分隔符/表头/无表头、编码 BOM/UTF-16/GBK/非法 UTF-8、错误与空输入、Provider 流式下推与取消、惰性/有损值）；
+          文档 docs/07-GeoJSON与CSV读取口径.md；cargo xtask ci 全绿（159 项 nextest）。
+        done_at: 2026-12-24
       - id: T0025
         title: GeoTIFF 读取与概览金字塔
         size: L
