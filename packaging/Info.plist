@@ -66,5 +66,7 @@
             </dict>
         </dict>
     </array>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright © 2026 HGIS Author. All rights reserved. Licensed under PolyForm Noncommercial 1.0.0; commercial use requires written authorization.</string>
 </dict>
 </plist>

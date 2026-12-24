@@ -1,0 +1,44 @@
+name: 商业授权 / CLA 咨询
+description: 咨询商业使用授权、报价、评估授权或公司 CLA（请勿在公开 Issue 中披露敏感商业信息）
+title: "[Commercial] "
+labels: ["commercial"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先阅读 [COMMERCIAL-LICENSE.md](https://github.com/chao-a-chao/HGIS/blob/main/COMMERCIAL-LICENSE.md)。
+        **请勿在本 Issue 中填写报价底线、客户名单、合同条款等敏感信息**；详细沟通请通过作者 GitHub 账号 @chao-a-chao 私下建立联系。
+  - type: dropdown
+    id: topic
+    attributes:
+      label: 咨询类型
+      options:
+        - 商业使用授权
+        - 评估/试用授权
+        - 报价与方案
+        - 公司 CLA（CCLA）
+        - 商标/品牌使用许可
+        - 机构赞助 / 专项合作
+    validations:
+      required: true
+  - type: input
+    id: organization
+    attributes:
+      label: 机构名称 / 主体类型（可选）
+      description: 个人开发者、初创、企业、教育/政府/非营利机构等
+  - type: textarea
+    id: use_case
+    attributes:
+      label: 使用场景概述
+      description: 内部使用 / 客户交付 / SaaS / 嵌入商业产品 / OEM 再分发等；部署规模与期限（无需敏感细节）
+    validations:
+      required: true
+  - type: checkboxes
+    id: ack
+    attributes:
+      label: 确认
+      options:
+        - label: 我理解未签署书面商业协议前仅适用 PolyForm Noncommercial 1.0.0 非商业许可
+          required: true
+        - label: 我同意本 Issue 内容公开可见，不会在此填写敏感信息
+          required: true

@@ -1,0 +1,45 @@
+name: Bug 报告
+description: 报告可复现的缺陷（非安全问题）
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: 问题描述
+      description: 发生了什么？期望行为是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤
+      description: 最小复现命令、数据或代码片段（避免上传敏感数据）
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 环境
+      description: macOS 版本、芯片（Apple Silicon/Intel）、HGIS 版本/提交、Rust/Swift 版本
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志/截图/崩溃信息
+      description: 请粘贴相关日志或截图（请先移除密钥与隐私信息）
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: 确认
+      options:
+        - label: 我已搜索已有 Issue，未发现重复问题
+          required: true
+        - label: 这不是安全漏洞（安全漏洞请走私密 Security Advisory）
+          required: true
+        - label: 我理解本项目为源码开放的非商业许可项目，贡献与 Issue 受 CONTRIBUTING.md / CLA.md 约束
+          required: true

@@ -19,6 +19,8 @@ allow = [
     "MPL-2.0",
     "BSL-1.0",
     "CDLA-Permissive-2.0",
+    # HGIS 自身包的许可证（社区非商业许可 + 商业授权，见 LICENSE / COMMERCIAL-LICENSE.md）
+    "PolyForm-Noncommercial-1.0.0",
 ]
 
 [bans]

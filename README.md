@@ -29,6 +29,7 @@
 | [docs/01-功能梳理.md](docs/01-功能梳理.md) | ArcMap 10.8.2 全功能清单（16 个模块、~1,000+ 工具）、逐项实现方案、难度与优先级、非目标、RustGIS 对照 |
 | [docs/02-技术路线.md](docs/02-技术路线.md) | 总体架构、技术选型与理由、渲染/数据/编辑/GP/FFI 子系统设计、性能工程、里程碑、团队、风险与合规 |
 | [docs/03-开发计划.md](docs/03-开发计划.md) | 执行版计划：193 个任务 / 46 Epic / 5 阶段、依赖与关键路径、单任务协议、定时任务编排、细化流程、阶段门禁 |
+| [docs/14-开源许可证与治理方案.md](docs/14-开源许可证与治理方案.md) | 许可证方案（源码开放/非商业 + 商业双许可）、贡献审核机制、赞助与商业授权边界 |
 | [plan/backlog.yaml](plan/backlog.yaml) | 机器可读任务清单（唯一事实来源，含 deliverable / acceptance / verify / deps / status） |
 | [plan/progress.md](plan/progress.md) | 进度看板（由 `ruby plan/tools/plan.rb board` 生成） |
 | [plan/automation-prompt.md](plan/automation-prompt.md) | 定时任务提示词与细化模式说明 |
@@ -51,6 +52,21 @@ HGIS/
 ├── xtask/  tests/  docs/  packaging/
 ```
 
+## 开源许可、贡献与商业授权
+
+> **说明**：本项目采用「源码开放 / Source-Available + 商业授权」双许可模式，而非 OSI 定义的宽松开源许可——源码公开可读、非商业使用免费、欢迎社区 PR，但**任何商业用途须事先取得作者书面授权**，且**所有合并必须经作者本人审核批准**。
+
+| 事项 | 说明 | 文档 |
+| --- | --- | --- |
+| 社区许可 | **PolyForm Noncommercial License 1.0.0**：仅限非商业用途；分发须保留许可与 `Required Notice` | [LICENSE](LICENSE) · [NOTICE](NOTICE) |
+| 商业授权 | 企业内部使用、SaaS、客户交付、商业集成、收费培训咨询、OEM 再分发等须事先取得作者书面商业许可 | [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) |
+| 贡献与 CLA | 欢迎 Issue/PR；贡献者保留著作权并按 **CLA v1.0** 授予作者含商业再许可的许可；须 DCO `Signed-off-by`，经作者审核才能合并 | [CONTRIBUTING.md](CONTRIBUTING.md) · [CLA.md](CLA.md) |
+| 治理与审核 | 作者保留最终决策、合并、发布、许可、商标与路线图控制权；`CODEOWNERS` 全路径归作者，`main` 受分支保护 | [GOVERNANCE.md](GOVERNANCE.md) |
+| 赞助 | 欢迎赞助（GitHub Sponsors 等），用于开发与基础设施；**赞助不包含商业授权、控制权或 SLA** | [SPONSORS.md](SPONSORS.md) |
+| 方案总览 | 方案对比、权限边界矩阵、GitHub 强制配置、风险与执行清单 | [docs/14-开源许可证与治理方案.md](docs/14-开源许可证与治理方案.md) |
+
+**权限边界一句话**：任何人都可以阅读、非商业使用、提交 PR 与赞助；但**只有作者能合并、发布、改变许可/路线图与授予商业授权**。
+
 ## 下一步
 
-执行计划已就绪：`plan/backlog.yaml`（193 任务）→ `ruby plan/tools/plan.rb next` 取任务 → 按 `plan/automation-prompt.md` 跑定时任务。首个任务是 **T0001 初始化 Cargo workspace**；每个阶段结束有验收门禁（见 `docs/03-开发计划.md` 第 8 节）。
+执行计划已就绪：`plan/backlog.yaml`（193 任务）→ `ruby plan/tools/plan.rb next` 取任务 → 按 `plan/automation-prompt.md` 跑定时任务。每个阶段结束有验收门禁（见 `docs/03-开发计划.md` 第 8 节）。

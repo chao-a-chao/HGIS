@@ -1,0 +1,26 @@
+HGIS
+Copyright (c) 2026 HGIS Author (GitHub: @chao-a-chao)
+All rights reserved except as expressly licensed.
+
+Required Notice: Copyright (c) 2026 HGIS Author (https://github.com/chao-a-chao/HGIS)
+
+1. 许可范围
+   除另行标注的第三方材料外，本仓库中的源代码、文档、测试、脚本与设计文件均按
+   PolyForm Noncommercial License 1.0.0（见 LICENSE）提供，仅限非商业用途。
+   任何商业用途须事先取得作者书面商业授权（见 COMMERCIAL-LICENSE.md）。
+   贡献者提交的贡献另受 CLA.md 约束。
+
+2. 商标与名称
+   “HGIS”名称、图标、Logo 与官方发布渠道未随本许可授权。未经作者书面许可，
+   不得以 HGIS 名义发布衍生版本、暗示官方背书或用于商业推广；详见 GOVERNANCE.md。
+
+3. 第三方材料
+   - tests/data/fixtures/filegdb/test3005.gdb：取自 GDAL 开源项目 autotest 测试数据
+     （GDAL 采用 MIT/X 许可），仅用于兼容性测试，其版权归原作者所有。
+   - Rust / Swift 依赖项（crates.io、Swift Package Manager 等）按其各自许可证分发，
+     详见 Cargo.lock、Cargo.toml 与 apps/HGIS/Package.swift。
+
+4. 免责声明
+   本软件按“现状”提供，不附带任何明示或默示担保（包括但不限于适销性、特定用途
+   适用性与不侵权担保）。在法律允许的最大范围内，作者不对因使用或无法使用本软件
+   产生的任何直接、间接、附带或后果性损失承担责任。

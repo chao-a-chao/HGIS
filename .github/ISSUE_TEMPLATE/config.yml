@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 商业授权咨询（Commercial License）
+    url: https://github.com/chao-a-chao/HGIS/blob/main/COMMERCIAL-LICENSE.md
+    about: 商业用途须事先取得作者书面授权，请先阅读商业授权说明并通过作者 GitHub 账号联系
+  - name: 赞助项目（Sponsorship）
+    url: https://github.com/chao-a-chao/HGIS/blob/main/SPONSORS.md
+    about: 赞助是自愿支持，不包含商业授权与项目控制权
+  - name: 安全漏洞报告（Security）
+    url: https://github.com/chao-a-chao/HGIS/security/advisories/new
+    about: 请通过私密 Security Advisory 报告漏洞，不要公开提交 Issue
