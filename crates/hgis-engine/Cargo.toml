@@ -13,6 +13,4 @@ hgis-map.workspace = true
 hgis-analysis.workspace = true
 hgis-gp.workspace = true
 serde.workspace = true
-
-[dev-dependencies]
 serde_json.workspace = true

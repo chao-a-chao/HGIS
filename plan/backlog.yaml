@@ -626,6 +626,16 @@ epics:
         deliverable: CommandId、参数 schema、execute、事件流、权限/确认标记
         acceptance: 注册/调用/未知命令错误；同步与异步命令均可
         verify: cargo test -p hgis-engine command
+        status: done
+        note: >-
+          hgis-engine 新增 command 模块（command.rs / command/tests.rs 18 测试）：CommandId（校验 + serde）、ParamKind/
+          ParamField/ParamSchema（String/Integer/Number/Boolean/Enum/Array，校验 + 默认值填充，错误含字段路径）、
+          CommandMetadata（可序列化）、CommandSpec、CommandRegistry（注册/查询/拒绝重复，6 个内置命令 layer.add/remove/
+          reorder/set_visibility/select_features、view.set）、CommandBus（execute 同步执行 + execute_async 异步句柄，
+          校验顺序 未知命令→确认→参数→预取消，失败/panic 回滚，事件增量发布给订阅者）、CommandContext/ProgressReporter
+          （取消令牌 + 进度回调/轮询）、AsyncCommand（finish/try_finish/cancel，Drop 请求取消，会话并发修改检测拒绝过期结果）；
+          异步命令基于会话副本在单写者模型下写回；docs/21 口径；cargo xtask ci 全绿。
+        done_at: 2026-12-24
       - id: T0042
         title: Undo/Redo 事务框架
         size: M
