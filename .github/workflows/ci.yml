@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_gdal:
+        description: "运行内置 GDAL 检查（首次编译较慢，约 10 分钟以上）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CMAKE_BUILD_PARALLEL_LEVEL: 4
+
+jobs:
+  macos:
+    name: Rust + Swift（macOS）
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust (stable + rustfmt + clippy)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+
+      - name: Rust CI（fmt + clippy + nextest + bench-compile + geom-min + layering）
+        run: cargo xtask ci
+
+      - name: Swift FFI 绑定与测试
+        run: ./apps/HGIS/scripts/test.sh
+
+      - name: 构建 Swift 应用（debug）
+        run: ./apps/HGIS/scripts/build.sh debug
+
+  gdal:
+    name: 内置 GDAL 兼容性检查（手动触发）
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_gdal }}
+    runs-on: macos-14
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+
+      - name: check_gdal
+        run: ./packaging/check_gdal.sh

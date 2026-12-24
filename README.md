@@ -30,6 +30,8 @@
 | [docs/02-技术路线.md](docs/02-技术路线.md) | 总体架构、技术选型与理由、渲染/数据/编辑/GP/FFI 子系统设计、性能工程、里程碑、团队、风险与合规 |
 | [docs/03-开发计划.md](docs/03-开发计划.md) | 执行版计划：193 个任务 / 46 Epic / 5 阶段、依赖与关键路径、单任务协议、定时任务编排、细化流程、阶段门禁 |
 | [docs/14-开源许可证与治理方案.md](docs/14-开源许可证与治理方案.md) | 许可证方案（源码开放/非商业 + 商业双许可）、贡献审核机制、赞助与商业授权边界 |
+| [docs/15-新人贡献指南.md](docs/15-新人贡献指南.md) | 从 0 到第一个 PR：环境准备、仓库地图、最小验证命令、常见问题 FAQ |
+| [docs/16-GitHub社区配置与Good-First-Issues.md](docs/16-GitHub社区配置与Good-First-Issues.md) | 标签体系、Project 看板、12 个入门任务清单与 Issue 正文模板 |
 | [plan/backlog.yaml](plan/backlog.yaml) | 机器可读任务清单（唯一事实来源，含 deliverable / acceptance / verify / deps / status） |
 | [plan/progress.md](plan/progress.md) | 进度看板（由 `ruby plan/tools/plan.rb board` 生成） |
 | [plan/automation-prompt.md](plan/automation-prompt.md) | 定时任务提示词与细化模式说明 |
@@ -60,7 +62,8 @@ HGIS/
 | --- | --- | --- |
 | 社区许可 | **PolyForm Noncommercial License 1.0.0**：仅限非商业用途；分发须保留许可与 `Required Notice` | [LICENSE](LICENSE) · [NOTICE](NOTICE) |
 | 商业授权 | 企业内部使用、SaaS、客户交付、商业集成、收费培训咨询、OEM 再分发等须事先取得作者书面商业许可 | [COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md) |
-| 贡献与 CLA | 欢迎 Issue/PR；贡献者保留著作权并按 **CLA v1.0** 授予作者含商业再许可的许可；须 DCO `Signed-off-by`，经作者审核才能合并 | [CONTRIBUTING.md](CONTRIBUTING.md) · [CLA.md](CLA.md) |
+| 贡献与 CLA | 欢迎 Issue/PR；贡献者保留著作权并按 **CLA v1.0** 授予作者含商业再许可的许可；须 DCO `Signed-off-by`，经作者审核才能合并 | [CONTRIBUTING.md](CONTRIBUTING.md) · [CLA.md](CLA.md) · [CONTRIBUTORS.md](CONTRIBUTORS.md) |
+| 新人入门 | 30 分钟跑起环境并完成第一个 PR；从 `good first issue` 入门任务开始 | [docs/15](docs/15-新人贡献指南.md) · [docs/16](docs/16-GitHub社区配置与Good-First-Issues.md) · `./scripts/bootstrap.sh` |
 | 治理与审核 | 作者保留最终决策、合并、发布、许可、商标与路线图控制权；`CODEOWNERS` 全路径归作者，`main` 受分支保护 | [GOVERNANCE.md](GOVERNANCE.md) |
 | 赞助 | 欢迎赞助（GitHub Sponsors 等），用于开发与基础设施；**赞助不包含商业授权、控制权或 SLA** | [SPONSORS.md](SPONSORS.md) |
 | 方案总览 | 方案对比、权限边界矩阵、GitHub 强制配置、风险与执行清单 | [docs/14-开源许可证与治理方案.md](docs/14-开源许可证与治理方案.md) |

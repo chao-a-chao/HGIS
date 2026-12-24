@@ -1,0 +1,122 @@
+[
+  {
+    "slug": "docs-en-readme",
+    "title": "[docs] 添加英文版 README（README.en.md）",
+    "labels": [
+      "good first issue",
+      "area/docs",
+      "difficulty/easy"
+    ],
+    "body": "## 背景\n\n项目目前只有中文 README，国际开发者（Rust / GIS / macOS 社区）阅读门槛较高。需要一份与中文版信息一致的英文 README，方便海外贡献者了解项目定位、当前状态、构建方式与许可边界。\n\n## 任务内容\n\n- 新增 `README.en.md`，翻译 `README.md` 的核心内容：项目目标、为什么是现在、核心结论、文档导航、代码结构、开源许可/贡献/商业授权摘要、下一步；\n- 在 `README.md` 顶部与 `README.en.md` 顶部互相添加语言切换链接；\n- 命令、路径、许可证名称（PolyForm Noncommercial 1.0.0）必须与仓库实际一致，不要翻译命令或路径；\n- 保持与中文版同步维护：在中文 README 需要更新时一并更新英文版（后续 PR 由贡献者/作者共同维护）。\n\n## 参考位置\n\n- `README.md`\n- `LICENSE`\n- `COMMERCIAL-LICENSE.md`\n- `docs/14-开源许可证与治理方案.md`\n\n## 验收标准\n\n- [ ] 英文表达清晰、无机器翻译痕迹，技术术语（CRS / wgpu / UniFFI / CLA / source-available）使用准确；\n- [ ] 所有相对链接在 GitHub 上可点击且目标存在；\n- [ ] 不修改代码、不改变许可与治理条款的实质含义（许可/商业授权边界以中文法律文件为准，可在英文版注明）。\n\n## 验证命令\n\n```bash\n# 可选：本地检查 Markdown 链接（无需代码改动）\ngit diff --stat\n# 若无代码变更，CI 的 Rust/Swift 检查应保持通过\ncargo xtask ci\n```\n\n## 贡献流程提醒\n\n- 请先在本 Issue 评论认领并简述思路（避免重复劳动）；\n- PR 描述中请包含 `I have read and agree to the HGIS CLA v1.0`，每个提交使用 `git commit -s` 附带 `Signed-off-by`；\n- PR 需经作者 [@chao-a-chao](https://github.com/chao-a-chao) 审核批准后合并（见 [GOVERNANCE.md](https://github.com/chao-a-chao/HGIS/blob/main/GOVERNANCE.md)）；\n- 新人指引：[docs/15-新人贡献指南.md](https://github.com/chao-a-chao/HGIS/blob/main/docs/15-%E6%96%B0%E4%BA%BA%E8%B4%A1%E7%8C%AE%E6%8C%87%E5%8D%97.md)。"
+  },
+  {
+    "slug": "examples-read-formats",
+    "title": "[examples] 为 hgis-data 添加 read_formats 示例程序",
+    "labels": [
+      "good first issue",
+      "area/data",
+      "difficulty/easy"
+    ],
+    "body": "## 背景\n\n`hgis-data` 已支持 Shapefile、GeoPackage、GeoJSON、CSV、GeoTIFF 等格式，但新人缺少可以直接运行的端到端示例。请添加一个命令行示例，按扩展名读取文件并打印摘要信息。\n\n## 任务内容\n\n- 新增 `crates/hgis-data/examples/read_formats.rs`，用法：`cargo run -p hgis-data --example read_formats -- <path>`；\n- 按扩展名分发：`.geojson`/`.json` 用 `read_geojson`，`.csv` 用 `read_csv`，`.shp` 用 `read_shapefile`，`.gpkg` 用 `GeoPackage::open` + 图层枚举，`.tif`/`.tiff` 用 `GeoTiff::open`；\n- 打印格式、Schema 字段、要素/图层数量、CRS、extent 等关键元数据（不同格式按可用信息打印，缺失时打印 `—`）；\n- 错误输入（文件不存在/未知扩展名）返回非零退出码并给出清晰错误信息；\n- 在示例文件顶部写清编译运行命令，可直接作为 docs 示例引用。\n\n## 参考位置\n\n- `crates/hgis-data/src/lib.rs`\n- `crates/hgis-data/src/geojson/mod.rs`\n- `crates/hgis-data/src/csv/mod.rs`\n- `crates/hgis-data/src/shp/mod.rs`\n- `crates/hgis-data/src/gpkg/mod.rs`\n- `crates/hgis-data/src/raster/geotiff.rs`\n\n## 验收标准\n\n- [ ] `cargo run -p hgis-data --example read_formats -- <某测试 GeoJSON/CSV/Shapefile/GeoPackage/GeoTIFF>` 可运行并输出摘要；\n- [ ] 至少选择一个仓库内可生成的格式（可临时生成或使用 `/tmp` 下文件）验证成功路径与失败路径；\n- [ ] 不修改库公开 API；不引入新的第三方依赖；\n- [ ] 代码通过 `cargo fmt` 与 `cargo clippy --workspace --all-targets -- -D warnings`。\n\n## 验证命令\n\n```bash\ncargo run -p hgis-data --example read_formats -- <file>\ncargo fmt --all -- --check\ncargo clippy -p hgis-data --all-targets -- -D warnings\ncargo test -p hgis-data\n```\n\n## 贡献流程提醒\n\n- 请先在本 Issue 评论认领并简述思路（避免重复劳动）；\n- PR 描述中请包含 `I have read and agree to the HGIS CLA v1.0`，每个提交使用 `git commit -s` 附带 `Signed-off-by`；\n- PR 需经作者 [@chao-a-chao](https://github.com/chao-a-chao) 审核批准后合并（见 [GOVERNANCE.md](https://github.com/chao-a-chao/HGIS/blob/main/GOVERNANCE.md)）；\n- 新人指引：[docs/15-新人贡献指南.md](https://github.com/chao-a-chao/HGIS/blob/main/docs/15-%E6%96%B0%E4%BA%BA%E8%B4%A1%E7%8C%AE%E6%8C%87%E5%8D%97.md)。"
+  },
+  {
+    "slug": "cli-help-version",
+    "title": "[cli] 为 hgis-cli 增加 --help / --version 输出与单元测试",
+    "labels": [
+      "good first issue",
+      "area/cli",
+      "difficulty/easy"
+    ],
+    "body": "## 背景\n\n`hgis-cli` 目前只是占位入口（打印版本与层信息后退出），缺少标准的 `--help` / `--version` 处理，也没有测试。希望用零新增依赖的方式补齐基础命令行行为，为后续子命令（T2080）打底。\n\n## 任务内容\n\n- 支持 `hgis-cli --help` / `-h`：打印用法、版本、可用子命令占位（例如 info/version，可暂未实现并明确提示）；\n- 支持 `hgis-cli --version` / `-V`：打印 `hgis-cli <版本>`；\n- 无参数运行：打印帮助或保持现有占位提示（选择一种并在测试中固定）；\n- 未知参数：输出错误与用法到 stderr，并以非零码退出；\n- 在 `main.rs` 中拆分可测试的 `run(args) -> Result<(), String>` 或等价函数，并补充 `#[cfg(test)]` 单元测试覆盖 help/version/未知参数/无参数。\n\n## 参考位置\n\n- `crates/hgis-cli/src/main.rs`\n- `crates/hgis-cli/Cargo.toml`\n\n## 验收标准\n\n- [ ] 不引入 clap 等新依赖（保持二进制轻量，后续统一 CLI 方案前先用 std 实现）；\n- [ ] `cargo test -p hgis-cli` 通过，且 `cargo run -p hgis-cli -- --version`、`--help` 输出符合预期；\n- [ ] 通过 workspace fmt/clippy 检查。\n\n## 验证命令\n\n```bash\ncargo test -p hgis-cli\ncargo run -p hgis-cli -- --version\ncargo run -p hgis-cli -- --help\ncargo fmt --all -- --check\ncargo clippy --workspace --all-targets -- -D warnings\n```\n\n## 贡献流程提醒\n\n- 请先在本 Issue 评论认领并简述思路（避免重复劳动）；\n- PR 描述中请包含 `I have read and agree to the HGIS CLA v1.0`，每个提交使用 `git commit -s` 附带 `Signed-off-by`；\n- PR 需经作者 [@chao-a-chao](https://github.com/chao-a-chao) 审核批准后合并（见 [GOVERNANCE.md](https://github.com/chao-a-chao/HGIS/blob/main/GOVERNANCE.md)）；\n- 新人指引：[docs/15-新人贡献指南.md](https://github.com/chao-a-chao/HGIS/blob/main/docs/15-%E6%96%B0%E4%BA%BA%E8%B4%A1%E7%8C%AE%E6%8C%87%E5%8D%97.md)。"
+  },
+  {
+    "slug": "test-raster-compressed",
+    "title": "[test] raster: 增加 Deflate / LZW 压缩 GeoTIFF 读取测试",
+    "labels": [
+      "good first issue",
+      "area/data",
+      "difficulty/medium"
+    ],
+    "body": "## 背景\n\n`hgis-data::raster` 的测试夹具目前只构造未压缩 TIFF，压缩解码依赖 `tiff 0.11` crate 的能力但未被测试覆盖。请补充压缩 GeoTIFF（Deflate 与 LZW）的读写/解码测试，防止升级依赖或修改分块读取逻辑时回归。\n\n## 任务内容\n\n- 在 `crates/hgis-data/src/raster/tests.rs` 中增加测试，构造带地理标签的压缩 GeoTIFF（至少 Deflate 与 LZW 各一，可复用 `tiff::encoder` 或扩展现有测试构建器以写入压缩数据）；\n- 验证 `GeoTiff::open` 的元数据（宽高/波段/地理变换/CRS/NoData）与按窗口读取的像素值正确；\n- 验证分块/条带跨越边界读取与缓存统计正常；\n- 如 `tiff` 编码器 API 不便于写 GeoTIFF 标签，可在测试中手工拼装压缩块或使用最小 TIFF 写出器，但需保持测试可读、不引入大体积二进制夹具入库。\n\n## 参考位置\n\n- `crates/hgis-data/src/raster/tests.rs`\n- `crates/hgis-data/src/raster/geotiff.rs`\n- `crates/hgis-data/Cargo.toml`\n\n## 验收标准\n\n- [ ] `cargo test -p hgis-data raster` 全部通过，新增压缩测试确实走过解码路径（不是退回未压缩）；\n- [ ] 不新增 crate 依赖（`tiff` 已启用默认压缩特性）；\n- [ ] 通过 fmt/clippy。\n\n## 验证命令\n\n```bash\ncargo test -p hgis-data raster\ncargo fmt --all -- --check\ncargo clippy --workspace --all-targets -- -D warnings\n```\n\n## 贡献流程提醒\n\n- 请先在本 Issue 评论认领并简述思路（避免重复劳动）；\n- PR 描述中请包含 `I have read and agree to the HGIS CLA v1.0`，每个提交使用 `git commit -s` 附带 `Signed-off-by`；\n- PR 需经作者 [@chao-a-chao](https://github.com/chao-a-chao) 审核批准后合并（见 [GOVERNANCE.md](https://github.com/chao-a-chao/HGIS/blob/main/GOVERNANCE.md)）；\n- 新人指引：[docs/15-新人贡献指南.md](https://github.com/chao-a-chao/HGIS/blob/main/docs/15-%E6%96%B0%E4%BA%BA%E8%B4%A1%E7%8C%AE%E6%8C%87%E5%8D%97.md)。"
+  },
+  {
+    "slug": "test-table-edge",
+    "title": "[test] table: 补充空表、二进制列排序与布尔 nulls_first 边界测试",
+    "labels": [
+      "good first issue",
+      "area/data",
+      "difficulty/easy"
+    ],
+    "body": "## 背景\n\n`hgis-data::table` 已有 7 项测试覆盖主要路径，但一些边界组合尚未锁定：空表查询/分页、二进制列（Binary）与多列排序中的空值位置、布尔列 nulls_first/nulls_last、极大页码/零页大小校验、`sorted_indices` 缓存清理等。\n\n## 任务内容\n\n- 在 `crates/hgis-data/src/table/tests.rs` 补充以下测试（可拆分为多个 `#[test]`，测试名包含 `table` 便于过滤）：\n- 空表（0 行）查询：`total_rows=0`、`page_count=0`、`rows` 为空、`page(5,10)` 不 panic；\n- Binary 列（`FieldType::Binary` + `Column::Binary(BinaryArray::from_bytes(...))`）升/降序与空值先后规则；\n- 布尔列 `nulls_first` 与 `nulls_last` 在升/降序下的完整顺序断言；\n- 多列排序（如 flag + binary + score）混合空值时的确定顺序；\n- `TableQuery::offset()` 在 `page_size=0` 与溢出时返回 `InvalidRequest`，`Table::page(usize::MAX, 2)` 报错。\n\n## 参考位置\n\n- `crates/hgis-data/src/table/tests.rs`\n- `crates/hgis-data/src/table/mod.rs`\n- `crates/hgis-data/src/model/column.rs`\n\n## 验收标准\n\n- [ ] 仅新增测试（如发现 bug 请先开 Issue 或在 PR 说明并修复，同时保留回归测试）；\n- [ ] `cargo test -p hgis-data table` 全部通过；\n- [ ] 测试不依赖时间/随机数，结果确定。\n\n## 验证命令\n\n```bash\ncargo test -p hgis-data table\ncargo fmt --all -- --check\ncargo clippy --workspace --all-targets -- -D warnings\n```\n\n## 贡献流程提醒\n\n- 请先在本 Issue 评论认领并简述思路（避免重复劳动）；\n- PR 描述中请包含 `I have read and agree to the HGIS CLA v1.0`，每个提交使用 `git commit -s` 附带 `Signed-off-by`；\n- PR 需经作者 [@chao-a-chao](https://github.com/chao-a-chao) 审核批准后合并（见 [GOVERNANCE.md](https://github.com/chao-a-chao/HGIS/blob/main/GOVERNANCE.md)）；\n- 新人指引：[docs/15-新人贡献指南.md](https://github.com/chao-a-chao/HGIS/blob/main/docs/15-%E6%96%B0%E4%BA%BA%E8%B4%A1%E7%8C%AE%E6%8C%87%E5%8D%97.md)。"
+  },
+  {
+    "slug": "test-index-cache-edge",
+    "title": "[test] index: 为 .hgisindex 缓存解析增加损坏输入边界测试",
+    "labels": [
+      "good first issue",
+      "area/data",
+      "difficulty/medium"
+    ],
+    "body": "## 背景\n\n`hgis-data::index` 的缓存读取对魔数/版本/校验和/指纹/结构/长度都做了防御性校验，但现有测试主要覆盖整文件篡改与截断。请针对解析器的边界分支补充测试，确保损坏缓存始终返回 `None` 并由 `SpatialIndex::open_or_build` 自动重建。\n\n## 任务内容\n\n- 在 `crates/hgis-data/src/index/tests.rs` 增加测试（测试名含 `index`）：构造合法缓存后修改字段并重新计算校验和（可调用模块内 `fnv1a64` 或测试辅助函数），覆盖：魔数错误、版本错误、`level_count` 为 0 或超大（> 64）、`item_count` 超大/超出剩余字节、`node_size < 2`、各层节点数不满足 `ceil(prev/node_size)`、根层节点数不等于 1、节点/条目外包框包含 NaN/Inf、末尾存在多余字节；\n- 每个分支断言 `read_hgisindex` 返回 `None`；并至少对一个篡改场景断言 `SpatialIndex::open_or_build` 会重建并写出可读缓存（`from_cache=false` 后再次调用为 `true`）；\n- 不要改变现有解析逻辑，除非测试发现真实缺陷（如有请在 PR 说明修复）。\n\n## 参考位置\n\n- `crates/hgis-data/src/index/tests.rs`\n- `crates/hgis-data/src/index/cache.rs`\n- `crates/hgis-data/src/index/rtree.rs`\n\n## 验收标准\n\n- [ ] 覆盖上述全部边界分支，断言明确；\n- [ ] `cargo test -p hgis-data index` 全部通过；\n- [ ] 不新增依赖，不提交大文件。\n\n## 验证命令\n\n```bash\ncargo test -p hgis-data index\ncargo fmt --all -- --check\ncargo clippy --workspace --all-targets -- -D warnings\n```\n\n## 贡献流程提醒\n\n- 请先在本 Issue 评论认领并简述思路（避免重复劳动）；\n- PR 描述中请包含 `I have read and agree to the HGIS CLA v1.0`，每个提交使用 `git commit -s` 附带 `Signed-off-by`；\n- PR 需经作者 [@chao-a-chao](https://github.com/chao-a-chao) 审核批准后合并（见 [GOVERNANCE.md](https://github.com/chao-a-chao/HGIS/blob/main/GOVERNANCE.md)）；\n- 新人指引：[docs/15-新人贡献指南.md](https://github.com/chao-a-chao/HGIS/blob/main/docs/15-%E6%96%B0%E4%BA%BA%E8%B4%A1%E7%8C%AE%E6%8C%87%E5%8D%97.md)。"
+  },
+  {
+    "slug": "bench-data",
+    "title": "[bench] data: 为 raster / table / index 增加 criterion 基准",
+    "labels": [
+      "help wanted",
+      "area/data",
+      "difficulty/medium"
+    ],
+    "body": "## 背景\n\n项目已有 `crates/hgis-core/benches/core_bench.rs` 和统一的 `cargo xtask bench` 汇总流程，但 `hgis-data` 还没有基准。请为 GeoTIFF 窗口读取与概览、属性表百万行分页/排序、R-tree 构建与查询补充可重复的基准，作为性能回归基线。\n\n## 任务内容\n\n- 新增 `crates/hgis-data/benches/data_bench.rs`（`[[bench]] name = \"data_bench\" harness = false`，criterion 已在 workspace 依赖中）；\n- 基准用例建议：\n-   - `table`: 构造 100 万行（复用/参考 `table::tests::performance_table` 的列式构造），测无排序分页与单列数值排序（首次 + 缓存命中）；\n-   - `index`: 100 万网格条目 R-tree 批量构建、若干小窗口 bbox 查询（可参考 `index::tests`）；\n-   - `raster`: 在小尺寸自生成 tiled TIFF 上重复读取窗口（可只测解码/拼装，或使用现有测试构造器公开出的辅助函数；避免巨量数据入库）；\n- 确保每个 benchmark 的样本量/测量时间合理（`cargo bench` 可在数分钟内完成），并遵循现有 bench 风格；\n- 可选：在 `docs/` 或 bench 文件头说明如何运行与解读结果。\n\n## 参考位置\n\n- `crates/hgis-core/benches/core_bench.rs`\n- `crates/hgis-data/Cargo.toml`\n- `crates/hgis-data/src/table/tests.rs`\n- `crates/hgis-data/src/index/tests.rs`\n- `crates/hgis-data/src/raster/tests.rs`\n- `xtask/src/main.rs`\n\n## 验收标准\n\n- [ ] `cargo bench -p hgis-data --no-run` 与 `cargo bench -p hgis-data --bench data_bench` 可运行；\n- [ ] `cargo bench --workspace --no-run` 通过（CI 的 bench-compile 步骤）；\n- [ ] 不改变库代码行为；基准数据构造不依赖外部数据文件。\n\n## 验证命令\n\n```bash\ncargo bench -p hgis-data --no-run\ncargo bench -p hgis-data --bench data_bench -- --quick\ncargo xtask bench\n```\n\n## 贡献流程提醒\n\n- 请先在本 Issue 评论认领并简述思路（避免重复劳动）；\n- PR 描述中请包含 `I have read and agree to the HGIS CLA v1.0`，每个提交使用 `git commit -s` 附带 `Signed-off-by`；\n- PR 需经作者 [@chao-a-chao](https://github.com/chao-a-chao) 审核批准后合并（见 [GOVERNANCE.md](https://github.com/chao-a-chao/HGIS/blob/main/GOVERNANCE.md)）；\n- 新人指引：[docs/15-新人贡献指南.md](https://github.com/chao-a-chao/HGIS/blob/main/docs/15-%E6%96%B0%E4%BA%BA%E8%B4%A1%E7%8C%AE%E6%8C%87%E5%8D%97.md)。"
+  },
+  {
+    "slug": "render-offscreen-clear",
+    "title": "[render] canvas: 增加离屏清屏像素读回测试（wgpu offscreen texture）",
+    "labels": [
+      "good first issue",
+      "area/render",
+      "difficulty/medium"
+    ],
+    "body": "## 背景\n\nT0030 的画布清屏逻辑目前通过 Swift 侧的 CAMetalLayer 呈现与帧统计验证，但 Rust 侧缺少直接验证「清屏颜色真正写入 GPU 纹理」的测试。请增加离屏渲染测试，作为后续绘制管线（T0032+）的像素级回归基础。\n\n## 任务内容\n\n- 在 `crates/hgis-render/src/canvas.rs` 的 `#[cfg(test)] mod tests` 增加测试（测试名含 `canvas`）：\n-   - 仅用 Metal 后端创建 `wgpu::Instance` → `request_adapter`（不绑定 surface）→ `request_device`；\n-   - 创建 `Rgba8Unorm`（或 `Bgra8Unorm`）纹理，usage 含 `RENDER_ATTACHMENT | COPY_SRC`，尺寸如 4×4；\n-   - 使用与 `render_frame` 相同的 `RenderPassDescriptor` + `LoadOp::Clear(color)` 执行清屏（可在 canvas.rs 抽出/复用一个小的清屏辅助函数以减少重复）；\n-   - 拷贝到 `MAP_READ` 缓冲并异步映射读回，断言所有像素 RGBA 与设定清屏颜色一致（注意 sRGB 转换：若使用 sRGB 格式需按线性→sRGB 期望值比较，建议用 Rgba8Unorm 简化）；\n-   - 测试在无 Metal 适配器的环境应优雅跳过或给出明确错误（如 `request_adapter` 失败时 `return` 或 `eprintln` 跳过，避免 CI 误报；本机 macOS 应实际执行）。\n\n## 参考位置\n\n- `crates/hgis-render/src/canvas.rs`\n- `crates/hgis-render/Cargo.toml`\n\n## 验收标准\n\n- [ ] `cargo test -p hgis-render canvas` 通过；\n- [ ] 测试真正执行 GPU 清屏并验证像素值，不是空断言；\n- [ ] 不新增依赖；不改变 `CanvasRenderer` 公共 API（允许内部小重构）。\n\n## 验证命令\n\n```bash\ncargo test -p hgis-render canvas\ncargo fmt --all -- --check\ncargo clippy --workspace --all-targets -- -D warnings\n```\n\n## 贡献流程提醒\n\n- 请先在本 Issue 评论认领并简述思路（避免重复劳动）；\n- PR 描述中请包含 `I have read and agree to the HGIS CLA v1.0`，每个提交使用 `git commit -s` 附带 `Signed-off-by`；\n- PR 需经作者 [@chao-a-chao](https://github.com/chao-a-chao) 审核批准后合并（见 [GOVERNANCE.md](https://github.com/chao-a-chao/HGIS/blob/main/GOVERNANCE.md)）；\n- 新人指引：[docs/15-新人贡献指南.md](https://github.com/chao-a-chao/HGIS/blob/main/docs/15-%E6%96%B0%E4%BA%BA%E8%B4%A1%E7%8C%AE%E6%8C%87%E5%8D%97.md)。"
+  },
+  {
+    "slug": "swift-settings-info",
+    "title": "[swift] 设置页展示版本、许可与项目链接",
+    "labels": [
+      "good first issue",
+      "area/swift",
+      "difficulty/easy"
+    ],
+    "body": "## 背景\n\n应用设置窗口目前是占位内容（`SettingsPlaceholderView`）。请实现一个简洁的原生设置/关于信息页：展示 HGIS 版本、开源许可（PolyForm Noncommercial 1.0.0）、贡献与商业授权提示，以及指向仓库文档/赞助页的链接。\n\n## 任务内容\n\n- 更新 `apps/HGIS/Sources/HGISKit/AppShellView.swift` 中的 `SettingsPlaceholderView`（或新建 `SettingsView.swift` 并导出），展示：应用名与版本、许可摘要（非商业免费，商业用途需授权）、GitHub 仓库/贡献指南/商业授权/赞助说明链接；\n- 使用 `Link` 打开 `https://github.com/chao-a-chao/HGIS` 及仓库内对应文档页面（URL 可集中为可测试的常量/结构体）；\n- 保留简洁原生样式（`.form` / `GroupBox` 均可），窗口尺寸合理（约 460×300）；\n- 在 `apps/HGIS/Tests/HGISTests/` 增加测试（Swift Testing）：验证版本信息与链接常量非空且指向正确仓库路径（可把可测试数据抽成 `SettingsInfo` 结构体）。\n\n## 参考位置\n\n- `apps/HGIS/Sources/HGISKit/AppShellView.swift`\n- `apps/HGIS/Tests/HGISTests/AppShellTests.swift`\n- `LICENSE`\n- `COMMERCIAL-LICENSE.md`\n\n## 验收标准\n\n- [ ] `./apps/HGIS/scripts/build.sh debug` 构建通过；\n- [ ] `./apps/HGIS/scripts/test.sh` 通过（含新增测试）；\n- [ ] 不引入第三方 Swift 依赖；不改变商业授权/CLA 链接目标。\n\n## 验证命令\n\n```bash\n./apps/HGIS/scripts/build.sh debug\n./apps/HGIS/scripts/test.sh\n```\n\n## 贡献流程提醒\n\n- 请先在本 Issue 评论认领并简述思路（避免重复劳动）；\n- PR 描述中请包含 `I have read and agree to the HGIS CLA v1.0`，每个提交使用 `git commit -s` 附带 `Signed-off-by`；\n- PR 需经作者 [@chao-a-chao](https://github.com/chao-a-chao) 审核批准后合并（见 [GOVERNANCE.md](https://github.com/chao-a-chao/HGIS/blob/main/GOVERNANCE.md)）；\n- 新人指引：[docs/15-新人贡献指南.md](https://github.com/chao-a-chao/HGIS/blob/main/docs/15-%E6%96%B0%E4%BA%BA%E8%B4%A1%E7%8C%AE%E6%8C%87%E5%8D%97.md)。"
+  },
+  {
+    "slug": "geom-property-tests",
+    "title": "[geom] 为测地/单位换算补充确定性属性测试",
+    "labels": [
+      "good first issue",
+      "area/geom",
+      "difficulty/easy"
+    ],
+    "body": "## 背景\n\n`hgis-geom` 已有测地与单位换算的参考测试，但缺少覆盖更广泛输入的确定性属性测试（不依赖随机种子/外部库）。请补充几何不变量测试，增强数值稳定性信心。\n\n## 任务内容\n\n- 在 `crates/hgis-geom/src/geodesic.rs`（或新增 tests）增加确定性伪随机（如 LCG/固定表）循环用例，覆盖：\n-   - Vincenty/Geodesic 正反算往返一致性（不同纬度带、跨越本初子午线/国际日期变更线、高纬度、赤道）；\n-   - 三角不等式（d(A,C) <= d(A,B) + d(B,C) + 容差）；\n-   - 不同椭球（WGS84 与 CGCS2000）结果差异在合理范围；\n- 在 `crates/hgis-geom/src/units.rs` 增加单位换算往返（角度弧度/度分秒、长度、面积）与非法输入测试；\n- 测试应快速（毫秒级），不引入新依赖。\n\n## 参考位置\n\n- `crates/hgis-geom/src/geodesic.rs`\n- `crates/hgis-geom/src/units.rs`\n- `crates/hgis-geom/src/coord.rs`\n\n## 验收标准\n\n- [ ] `cargo test -p hgis-geom`（含 --no-default-features 轻量路径）通过；\n- [ ] 新增测试名包含 `geodesic` / `units` 便于过滤；\n- [ ] 容差选择合理并在注释中说明依据，不掩盖真实数值错误。\n\n## 验证命令\n\n```bash\ncargo test -p hgis-geom\ncargo test -p hgis-geom --no-default-features\ncargo fmt --all -- --check\ncargo clippy --workspace --all-targets -- -D warnings\n```\n\n## 贡献流程提醒\n\n- 请先在本 Issue 评论认领并简述思路（避免重复劳动）；\n- PR 描述中请包含 `I have read and agree to the HGIS CLA v1.0`，每个提交使用 `git commit -s` 附带 `Signed-off-by`；\n- PR 需经作者 [@chao-a-chao](https://github.com/chao-a-chao) 审核批准后合并（见 [GOVERNANCE.md](https://github.com/chao-a-chao/HGIS/blob/main/GOVERNANCE.md)）；\n- 新人指引：[docs/15-新人贡献指南.md](https://github.com/chao-a-chao/HGIS/blob/main/docs/15-%E6%96%B0%E4%BA%BA%E8%B4%A1%E7%8C%AE%E6%8C%87%E5%8D%97.md)。"
+  },
+  {
+    "slug": "core-budget-concurrency",
+    "title": "[core] 为 MemoryBudget 增加并发预留学生测试/压力测试",
+    "labels": [
+      "good first issue",
+      "area/core",
+      "difficulty/easy"
+    ],
+    "body": "## 背景\n\n`hgis-core::budget::MemoryBudget` 使用原子操作做内存预算与许可（MemoryPermit）管理，现有测试以单线程为主。请补充多线程并发预留/释放测试，验证不会超限、RAII 释放后额度恢复、超限回调触发次数合理。\n\n## 任务内容\n\n- 在 `crates/hgis-core/src/budget.rs` 的 `#[cfg(test)]` 增加测试：\n-   - 多线程（如 8 线程）并发 `try_reserve` 同一预算，成功预留总量永不超过 `limit`，全部 permit drop 后 `used() == 0`；\n-   - 设置 `on_exceeded` 回调，验证超限时被调用且不会死锁/panic；\n-   - 修改 `set_limit` 缩容/扩容后的剩余额度与并发行为合理；\n-   - 测试使用 `std::thread` 与 `Arc`，不使用不稳定/随机依赖，运行时间 < 1s。\n\n## 参考位置\n\n- `crates/hgis-core/src/budget.rs`\n- `crates/hgis-core/src/lib.rs`\n\n## 验收标准\n\n- [ ] `cargo test -p hgis-core budget` 通过；\n- [ ] 测试多次运行稳定通过（无竞态导致的偶发失败）；\n- [ ] 不修改公共 API（如发现竞态 bug 请先开 Issue 讨论）。\n\n## 验证命令\n\n```bash\ncargo test -p hgis-core budget\ncargo fmt --all -- --check\ncargo clippy --workspace --all-targets -- -D warnings\n```\n\n## 贡献流程提醒\n\n- 请先在本 Issue 评论认领并简述思路（避免重复劳动）；\n- PR 描述中请包含 `I have read and agree to the HGIS CLA v1.0`，每个提交使用 `git commit -s` 附带 `Signed-off-by`；\n- PR 需经作者 [@chao-a-chao](https://github.com/chao-a-chao) 审核批准后合并（见 [GOVERNANCE.md](https://github.com/chao-a-chao/HGIS/blob/main/GOVERNANCE.md)）；\n- 新人指引：[docs/15-新人贡献指南.md](https://github.com/chao-a-chao/HGIS/blob/main/docs/15-%E6%96%B0%E4%BA%BA%E8%B4%A1%E7%8C%AE%E6%8C%87%E5%8D%97.md)。"
+  },
+  {
+    "slug": "devx-doc-links",
+    "title": "[devx] 添加文档链接检查脚本 scripts/check_doc_links.sh",
+    "labels": [
+      "good first issue",
+      "area/devx",
+      "difficulty/easy"
+    ],
+    "body": "## 背景\n\n仓库文档数量较多（README + docs/01–14 + 根目录治理文档），相对链接与锚点可能因重构失效。请提供一个零依赖的检查脚本，帮助贡献者和 CI 快速发现坏链。\n\n## 任务内容\n\n- 新增 `scripts/check_doc_links.sh`（bash，仅用常见系统工具或内嵌 python3）：扫描 `README.md`、`docs/*.md` 与根目录 `*.md` 中的 Markdown 相对链接；\n- 校验目标文件存在；对 `#anchor` 锚点可做基础校验或明确标注为提示（不阻塞）；忽略 `http(s)://`、`mailto:` 与代码块内示例链接；\n- 发现坏链时打印文件:行号与目标并返回非零退出码，全部通过打印统计摘要返回 0；\n- 在 `scripts/bootstrap.sh` 或文档中说明用法；如需接入 `cargo xtask ci`，请先与作者讨论（可先作为独立脚本提交）。\n\n## 参考位置\n\n- `README.md`\n- `docs/`\n- `scripts/bootstrap.sh`\n- `.github/workflows/ci.yml`\n\n## 验收标准\n\n- [ ] `./scripts/check_doc_links.sh` 在当前仓库运行返回 0（若发现真实坏链请修复或在 PR 中列出）；\n- [ ] 能正确报告故意引入的坏链（可临时测试，不提交）；\n- [ ] 脚本可执行权限（`chmod +x`），POSIX/macOS 默认 bash 可用。\n\n## 验证命令\n\n```bash\n./scripts/check_doc_links.sh\n./scripts/bootstrap.sh\n```\n\n## 贡献流程提醒\n\n- 请先在本 Issue 评论认领并简述思路（避免重复劳动）；\n- PR 描述中请包含 `I have read and agree to the HGIS CLA v1.0`，每个提交使用 `git commit -s` 附带 `Signed-off-by`；\n- PR 需经作者 [@chao-a-chao](https://github.com/chao-a-chao) 审核批准后合并（见 [GOVERNANCE.md](https://github.com/chao-a-chao/HGIS/blob/main/GOVERNANCE.md)）；\n- 新人指引：[docs/15-新人贡献指南.md](https://github.com/chao-a-chao/HGIS/blob/main/docs/15-%E6%96%B0%E4%BA%BA%E8%B4%A1%E7%8C%AE%E6%8C%87%E5%8D%97.md)。"
+  }
+]
