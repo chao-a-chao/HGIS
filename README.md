@@ -1,4 +1,5 @@
 # HGIS · macOS 原生 ArcMap 复刻（暂定名）
+简体中文 | [English](README.en.md)
 
 > 目标：在 macOS（Apple Silicon 优先）上完整复刻 **ArcMap 10.8.2** 的功能面 —— 制图、编辑、地理处理、空间分析扩展、三维、脚本自动化 —— 并且做到原生质感、GPU 渲染、大数据的流畅交互。
 
