@@ -22,12 +22,22 @@ pub enum DataError {
     InvalidRequest(String),
     #[error("Shapefile 无效: {0}")]
     InvalidShapefile(String),
+    #[error("GeoPackage 无效: {0}")]
+    InvalidGeoPackage(String),
+    #[error("SQLite 错误: {0}")]
+    Sqlite(String),
     #[error("I/O 错误: {0}")]
     Io(String),
     #[error("操作已取消")]
     Cancelled,
     #[error("几何错误: {0}")]
     Geom(#[from] GeomError),
+}
+
+impl From<rusqlite::Error> for DataError {
+    fn from(err: rusqlite::Error) -> Self {
+        Self::Sqlite(err.to_string())
+    }
 }
 
 impl From<std::io::Error> for DataError {

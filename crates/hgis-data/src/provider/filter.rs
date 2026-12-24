@@ -179,6 +179,21 @@ impl Predicate {
         }
     }
 
+    /// 收集谓词引用的字段名（按出现顺序，可能重复）。
+    pub fn collect_fields(&self, out: &mut Vec<String>) {
+        match self {
+            Self::Compare { field, .. } | Self::IsNull { field } | Self::IsNotNull { field } => {
+                out.push(field.clone());
+            }
+            Self::And(children) | Self::Or(children) => {
+                for child in children {
+                    child.collect_fields(out);
+                }
+            }
+            Self::Not(child) => child.collect_fields(out),
+        }
+    }
+
     /// 对一行求值（未通过校验的谓词遇到未知字段返回 `false`，不 panic）。
     pub fn matches(&self, row: &RowView<'_>) -> bool {
         match self {

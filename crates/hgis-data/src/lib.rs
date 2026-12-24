@@ -3,11 +3,16 @@
 //! 分层规则：只允许依赖 L0–L1。
 
 pub mod error;
+pub mod gpkg;
 pub mod model;
 pub mod provider;
 pub mod shp;
 
 pub use error::{DataError, Result};
+pub use gpkg::{
+    GeoPackage, GeoPackageLayerData, GeoPackageLayerInfo, GeoPackageProvider, GpbGeometry,
+    GpkgScanPlan, GpkgScanStats, parse_gpb,
+};
 pub use model::{
     Bitmap, BitmapBuilder, Column, ColumnBuilder, CoordDim, Feature, FeatureCollection,
     FeatureCollectionBuilder, Field, FieldType, GeometryArray, GeometryArrayBuilder, RowIter,

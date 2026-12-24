@@ -337,6 +337,23 @@ epics:
         deliverable: rusqlite 打开、多图层枚举、R-tree 查询、分页扫描、WAL 只读
         acceptance: 500MB 样例首屏元数据 < 200ms；按 bbox 查询走索引
         verify: cargo test -p hgis-data gpkg
+        status: done
+        note: >-
+          新增 gpkg 模块（mod.rs 连接/元数据/整层读取、gpb.rs GPB+WKB 解析、provider.rs 下推扫描）与
+          DataError::InvalidGeoPackage/Sqlite：只读打开（SQLITE_OPEN_READ_ONLY + PRAGMA query_only，兼容 WAL）；
+          layers() 仅查 gpkg_contents/gpkg_geometry_columns/gpkg_spatial_ref_sys/table_info（不扫描要素表，GEOMETRY/未知
+          类型才探测首条非空几何），支持按表名或 identifier 查找，fid 取单列整型主键或 rowid，属性字段排除几何列与
+          fid 列，SQLite 声明类型映射 BOOL/INT/REAL 等，CRS 归一化 EPSG:xxxx；GPB 解析（魔数/字节序/包络指示/
+          空几何标志/扩展拒绝）、WKB 1-7 类型 + 大小端 + ISO Z/M 与 EWKB 标志（Z/M 降级二维）、GeometryCollection 同质
+          压平、POINT(NaN,NaN) 置空、跨族归一化失败置空并警告；read_layer 整层读取返回 warnings；
+          GeoPackageProvider 实现 DataProvider：row_count 不 COUNT，plan 返回 GpkgScanPlan，键集分页
+          （fid > ? ORDER BY fid LIMIT batch_size），bbox 存在 R-tree 时 JOIN 下推并外扩 float32 误差后 Rust 侧精确
+          过滤，范围剪枝不查询，属性谓词 Rust 侧求值，字段裁剪只读输出列+谓词列，limit 过滤后生效，取消（扫描前/
+          批次间/回调中）返回 Cancelled，进度回调 finished，last_stats 返回 GpkgScanStats；新增 7 项 gpkg 测试
+          （元数据与整层读取、WKB 变体、几何归一化与警告、R-tree 下推与索引使用、分页/进度/裁剪/limit/取消、
+          几何类型探测/rowid/元数据耗时、WAL 只读）；文档 docs/06-GeoPackage读取口径.md；cargo xtask ci 全绿
+          （145 项 nextest）。
+        done_at: 2026-12-24
       - id: T0024
         title: GeoJSON 与 CSV 流式读取
         size: M
