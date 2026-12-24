@@ -4,11 +4,14 @@
 //!
 //! 模块：
 //! - [`canvas`]：wgpu/Metal 画布（`CAMetalLayer` 表面、清屏呈现、尺寸/DPI 变化、帧统计）；
-//! - [`stats`]：不依赖 GPU 的帧率计时器与统计快照。
+//! - [`stats`]：不依赖 GPU 的帧率计时器与统计快照；
+//! - [`camera`]：地图相机（平移/缩放/旋转、坐标变换、origin rebasing、视口范围与比例尺）。
 
+pub mod camera;
 pub mod canvas;
 pub mod stats;
 
+pub use camera::{Camera, MAX_SCALE, METERS_PER_INCH, MIN_SCALE};
 pub use canvas::{
     CanvasRenderer, DEFAULT_CLEAR_COLOR, SurfaceInfo, physical_size, validate_clear_color,
 };

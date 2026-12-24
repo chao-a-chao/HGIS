@@ -512,6 +512,20 @@ epics:
         deliverable: 平移/缩放/旋转、屏幕↔地图坐标、origin rebasing、视口范围、比例尺换算
         acceptance: 大坐标（高斯-克吕格）无抖动；往返转换误差 < 1e-6 像素
         verify: cargo test -p hgis-render camera
+        status: done
+        note: >-
+          hgis-render 新增 camera 模块：Camera 保存 center(f64)、viewport(物理像素)、scale(像素/地图单位，钳制
+          1e-12..1e12)、rotation(顺时针弧度归一化 (-π,π]) 与 rebasing origin；world_to_screen/screen_to_world 采用先减
+          center 再旋转缩放（旋转矩阵自逆），参数校验与缩放分母换算（resolution、scale_denominator(N=res×unit×dpi/0.0254)、
+          set_scale_denominator 往返）；pan_by_pixels 按拖动内容方向反向移动中心（支持旋转相机）；zoom_at 以屏幕像素为
+          锚点反推新中心保持锚点地图坐标不动、zoom_by 中心缩放；rotate_by 绕视口中心；visible_extent 由四角反算轴对齐
+          外包框（90° 宽高互换、45° 为 (w+h)/√2）；origin rebasing 提供 origin/world_to_local(f32)/local_to_world/
+          local_to_screen/rebase_origin，当 center 偏离 origin 超过视口世界对角线时自动重置 origin=center，使 f32 局部
+          坐标保持有界；GK 8 位带号大坐标（38_512_345.678_9, 3_567_890.123_4）测试演示朴素 f32 误差 >1 像素而 rebasing
+          后 <1e-3 像素、2500 步 1 像素平移无量化抖动且自动 rebase；新增 6 项测试（默认值与校验、跨缩放/旋转/大坐标往返
+          <1e-6 像素、锚点缩放与旋转、平移、origin rebasing 抗抖动、比例尺换算与视口变化）；文档
+          docs/13-相机与坐标变换口径.md；cargo xtask ci 全绿（193 项 nextest）。
+        done_at: 2026-12-24
       - id: T0032
         title: 点/线/面基础绘制
         size: L
