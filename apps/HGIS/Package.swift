@@ -34,6 +34,8 @@ let package = Package(
             path: "Sources/HGISFFI",
             linkerSettings: [
                 .unsafeFlags(["-L", ffiLibDir, "-lhgis_ffi"]),
+                // libhgis_ffi.a 内含内置 PROJ 的 C++ 目标文件，需要显式链接 libc++。
+                .linkedLibrary("c++"),
                 .linkedFramework("Metal"),
                 .linkedFramework("QuartzCore"),
                 .linkedFramework("CoreGraphics"),
