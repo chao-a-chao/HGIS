@@ -289,6 +289,11 @@ pub enum EngineEvent {
         /// 新的视图状态。
         view: ViewState,
     },
+    /// 设置工程坐标系标识（打开数据文件自动采用首个可用 CRS 时使用）。
+    ProjectCrsChanged {
+        /// 新的坐标系标识（`None` 表示清空）。
+        crs: Option<String>,
+    },
 }
 
 fn validate_layers(layers: &[LayerEntry]) -> Result<LayerId> {
@@ -518,6 +523,11 @@ impl Session {
         self.apply(EngineEvent::ViewChanged { view })
     }
 
+    /// 设置工程坐标系标识（`Some` 须为非空字符串；`None` 清空）。
+    pub fn set_project_crs(&mut self, crs: Option<String>) -> Result<()> {
+        self.apply(EngineEvent::ProjectCrsChanged { crs })
+    }
+
     /// 应用一个事件：先校验并修改状态，成功后追加到事件日志。
     ///
     /// 事件非法时返回 [`HgisError::InvalidInput`]，且**不改变任何状态、不记录事件**。
@@ -616,6 +626,14 @@ impl Session {
             EngineEvent::ViewChanged { view } => {
                 view.validate()?;
                 self.view = *view;
+            }
+            EngineEvent::ProjectCrsChanged { crs } => {
+                if let Some(crs) = crs
+                    && crs.trim().is_empty()
+                {
+                    return Err(HgisError::InvalidInput("坐标系标识不能为空".to_string()));
+                }
+                self.project.crs = crs.clone();
             }
         }
         Ok(())

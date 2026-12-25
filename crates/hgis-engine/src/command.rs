@@ -1322,6 +1322,8 @@ pub mod builtin_ids {
     pub const LAYER_SET_VISIBILITY: &str = "layer.set_visibility";
     /// 选中图层要素：`layer.select_features`。
     pub const LAYER_SELECT_FEATURES: &str = "layer.select_features";
+    /// 打开本地数据文件并追加图层：`layer.open_file`。
+    pub const LAYER_OPEN_FILE: &str = "layer.open_file";
     /// 设置视图：`view.set`。
     pub const VIEW_SET: &str = "view.set";
 }
@@ -1509,6 +1511,109 @@ fn register_builtins(registry: &mut CommandRegistry) -> Result<()> {
     ))?;
 
     registry.register(CommandSpec::new(
+        CommandMetadata::new(
+            CommandId::new(builtin_ids::LAYER_OPEN_FILE)?,
+            "打开数据文件",
+            "layer",
+        )
+        .with_description(
+            "打开 SHP / GeoPackage / GeoJSON / GeoTIFF 数据文件并按图层加入工程（可自动采用 CRS 并适配视图）",
+        )
+        .with_icon("doc.badge.plus")
+        .with_undoable(true)
+        .with_params(ParamSchema::new(vec![
+            ParamField::required(
+                "path",
+                ParamKind::String {
+                    min_len: Some(1),
+                    max_len: Some(4096),
+                },
+            )
+            .with_description("数据文件路径"),
+            ParamField::optional(
+                "layer",
+                ParamKind::String {
+                    min_len: Some(1),
+                    max_len: Some(256),
+                },
+            )
+            .with_description("GeoPackage 图层（表名或图层标识；省略时打开全部矢量图层）"),
+            ParamField::optional(
+                "name",
+                ParamKind::String {
+                    min_len: Some(1),
+                    max_len: Some(128),
+                },
+            )
+            .with_description("单图层数据源的显示名覆盖"),
+            ParamField::optional("fit", ParamKind::boolean())
+                .with_default(Value::Bool(true))
+                .with_description("是否把视图适配到打开图层的范围"),
+        ])),
+        |session, params, _ctx| {
+            let path = param_str(params, "path")?;
+            let layer_filter = optional_str(params, "layer")?;
+            let name_override = optional_str(params, "name")?;
+            let fit = optional_bool(params, "fit")?.unwrap_or(true);
+            let opened = crate::open::open_data(
+                std::path::Path::new(path),
+                layer_filter,
+                name_override,
+            )?;
+
+            let file_crs = opened.iter().find_map(|layer| layer.crs.clone());
+            let combined_extent =
+                crate::open::union_extents(opened.iter().filter_map(|layer| layer.extent));
+
+            let mut summaries = Vec::with_capacity(opened.len());
+            for item in &opened {
+                let layer_id = session.next_layer_id();
+                let mut entry = LayerEntry::new(layer_id, item.name.clone())?
+                    .with_source(item.source.clone());
+                if let Some(symbol) = &item.symbol {
+                    entry = entry.with_symbol(symbol.clone());
+                }
+                session.push_layer(entry)?;
+                summaries.push(serde_json::json!({
+                    "layer_id": layer_id,
+                    "name": item.name,
+                    "source": item.source,
+                    "kind": item.kind,
+                    "geometry": item.geometry,
+                    "feature_count": item.feature_count,
+                    "crs": item.crs,
+                    "extent": item.extent.map(|extent| serde_json::json!({
+                        "min_x": extent.min_x,
+                        "min_y": extent.min_y,
+                        "max_x": extent.max_x,
+                        "max_y": extent.max_y,
+                    })),
+                    "warnings": item.warnings,
+                }));
+            }
+
+            if session.project().crs.is_none()
+                && let Some(crs) = file_crs
+            {
+                session.set_project_crs(Some(crs))?;
+            }
+
+            if fit
+                && let Some(extent) = combined_extent
+                && let Some(view) = fit_view(session.view(), extent)
+            {
+                session.set_view(view)?;
+            }
+
+            Ok(Some(serde_json::json!({
+                "path": path,
+                "layers": summaries,
+                "crs": session.project().crs,
+            })))
+        },
+    ))?;
+
+    registry.register(CommandSpec::new(
         CommandMetadata::new(CommandId::new(builtin_ids::VIEW_SET)?, "设置视图", "view")
             .with_description("设置地图视图中心、缩放、旋转与视口尺寸（高频交互，不进入撤销栈）")
             .with_icon("map")
@@ -1609,6 +1714,57 @@ fn param_u64(params: &Value, name: &str) -> Result<u64> {
 
 fn param_layer_id(params: &Value) -> Result<u64> {
     param_u64(params, "layer_id")
+}
+
+/// 把视图适配到给定范围（保留旋转与视口尺寸，四周留 10% 边距；单点范围只居中不改缩放）。
+///
+/// 视口尚未同步（宽或高为 0）时返回 `None`；结果保证通过 `ViewState::validate`。
+fn fit_view(view: ViewState, extent: hgis_geom::Extent) -> Option<ViewState> {
+    if !view.viewport_width.is_finite()
+        || !view.viewport_height.is_finite()
+        || view.viewport_width <= 0.0
+        || view.viewport_height <= 0.0
+    {
+        return None;
+    }
+    let width = extent.max_x - extent.min_x;
+    let height = extent.max_y - extent.min_y;
+    if !width.is_finite() || !height.is_finite() || width < 0.0 || height < 0.0 {
+        return None;
+    }
+    let center_x = (extent.min_x + extent.max_x) * 0.5;
+    let center_y = (extent.min_y + extent.max_y) * 0.5;
+    if !center_x.is_finite() || !center_y.is_finite() {
+        return None;
+    }
+    let scale = if width == 0.0 && height == 0.0 {
+        view.scale
+    } else {
+        let padding = 1.1;
+        let scale_x = if width > 0.0 {
+            view.viewport_width / (width * padding)
+        } else {
+            f64::INFINITY
+        };
+        let scale_y = if height > 0.0 {
+            view.viewport_height / (height * padding)
+        } else {
+            f64::INFINITY
+        };
+        scale_x.min(scale_y).clamp(1e-9, 1e9)
+    };
+    if !scale.is_finite() || scale <= 0.0 {
+        return None;
+    }
+    let next = ViewState {
+        center_x,
+        center_y,
+        scale,
+        rotation: view.rotation,
+        viewport_width: view.viewport_width,
+        viewport_height: view.viewport_height,
+    };
+    next.validate().ok().map(|()| next)
 }
 
 #[cfg(test)]

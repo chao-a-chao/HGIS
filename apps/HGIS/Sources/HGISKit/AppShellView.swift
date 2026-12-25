@@ -56,6 +56,7 @@ public struct AppShellView: View {
     @StateObject private var appearance: AppearanceStore
     @State private var store: EngineStore?
     @State private var mapInteraction: MapInteractionController
+    @State private var fileOpen: FileOpenController
 
     @MainActor
     public init(appearance: AppearanceStore? = nil) {
@@ -64,6 +65,7 @@ public struct AppShellView: View {
         let store = try? EngineStore()
         _store = State(initialValue: store)
         _mapInteraction = State(initialValue: MapInteractionController(store: store))
+        _fileOpen = State(initialValue: FileOpenController(store: store))
     }
 
     public var body: some View {
@@ -80,12 +82,36 @@ public struct AppShellView: View {
                 Divider()
                 StatusBar(telemetry: telemetry, store: store, interaction: mapInteraction)
             }
+            .dropDestination(for: URL.self) { urls, _ in
+                guard !urls.isEmpty else { return false }
+                fileOpen.open(urls: urls)
+                return true
+            }
         }
         .background(WindowConfigurator())
         .preferredColorScheme(appearance.selection.colorScheme)
         .navigationTitle(AppInfo.name)
         .focusedSceneValue(\.dockLayout, dock)
         .focusedSceneValue(\.mapInteraction, mapInteraction)
+        .focusedSceneValue(\.fileOpen, fileOpen)
+        .onAppear {
+            FileOpenRouter.shared.register { urls in
+                fileOpen.open(urls: urls)
+            }
+        }
+        .alert(
+            "无法打开数据文件",
+            isPresented: Binding(
+                get: { fileOpen.errorMessage != nil },
+                set: { presented in
+                    if !presented { fileOpen.clearError() }
+                }
+            )
+        ) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(fileOpen.errorMessage ?? "")
+        }
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button {
@@ -137,12 +163,11 @@ public struct AppShellView: View {
                 }
                 .help("显示/隐藏性能 HUD")
                 Button {
-                    // T0053 接入打开面板
+                    fileOpen.openPanel()
                 } label: {
                     Label("打开数据", systemImage: "folder.badge.plus")
                 }
-                .disabled(true)
-                .help("打开数据（T0053 实现）")
+                .help("打开数据文件（SHP、GeoPackage、GeoJSON、GeoTIFF）")
             }
         }
     }

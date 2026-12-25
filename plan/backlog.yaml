@@ -785,6 +785,12 @@ epics:
         deliverable: 打开面板、拖放加图层、最近列表、.hgisproj 关联、错误提示
         acceptance: SHP/GPKG/GeoJSON/GeoTIFF 可打开并显示；不支持格式给可读错误
         verify: xcodebuild test + 手工验收
+        status: review
+        note: >-
+          引擎新增 open.rs 与 layer.open_file（SHP/GPKG/GeoJSON/GeoTIFF 元数据、CRS 自动采用、fit_view、ProjectCrsChanged 与整体撤销）；
+          Swift 新增 FileOpen.swift（NSOpenPanel、拖放、最近 10 条持久化、可读 Alert）与 AppDelegate 文件路由（.hgisproj 给出版本提示）；
+          cargo test -p hgis-engine 54 项、hgis-ffi 15 项、Swift 51 项测试通过，debug 与打包构建通过；
+          遗留：画布要素绘制未接入（图层体现在 TOC/CRS/视图适配），.hgisproj 真正打开待工程格式任务，人工界面验收待做
       - id: T0054
         title: 命令面板
         size: M

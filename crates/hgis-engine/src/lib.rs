@@ -11,6 +11,7 @@
 //!   容量/内存上限淘汰、合并规则、撤销/重做事件通知。
 
 pub mod command;
+pub mod open;
 pub mod session;
 pub mod undo;
 
@@ -19,6 +20,7 @@ pub use command::{
     CommandOutcome, CommandRegistry, CommandSpec, EventListener, ExecuteOptions, ParamField,
     ParamKind, ParamSchema, Progress, ProgressCallback, ProgressReporter,
 };
+pub use open::{OpenedLayer, SUPPORTED_EXTENSIONS, open_data};
 pub use session::{
     EngineEvent, LayerEntry, LayerId, Project, Selection, Session, StateSnapshot, ViewState,
 };

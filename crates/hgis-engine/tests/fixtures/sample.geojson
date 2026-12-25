@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"A","pop":10},"geometry":{"type":"Point","coordinates":[116.4,39.9]}},{"type":"Feature","properties":{"name":"B","pop":20},"geometry":{"type":"Point","coordinates":[121.47,31.23]}}]}

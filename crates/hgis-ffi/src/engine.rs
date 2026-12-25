@@ -180,6 +180,11 @@ pub enum EngineEventDto {
         /// 新的视图状态。
         view: ViewDto,
     },
+    /// 设置工程坐标系标识。
+    ProjectCrsChanged {
+        /// 新的坐标系标识（`None` 表示清空）。
+        crs: Option<String>,
+    },
     /// 本桥接层尚未识别的引擎事件（`EngineEvent` 为 `#[non_exhaustive]`，新增事件时不会破坏兼容）。
     Unknown {
         /// 事件调试文本。
@@ -223,6 +228,9 @@ fn event_to_dto(event: &EngineEvent) -> EngineEventDto {
         },
         EngineEvent::ViewChanged { view } => EngineEventDto::ViewChanged {
             view: (*view).into(),
+        },
+        EngineEvent::ProjectCrsChanged { crs } => EngineEventDto::ProjectCrsChanged {
+            crs: crs.clone(),
         },
         other => EngineEventDto::Unknown {
             debug: format!("{other:?}"),
@@ -355,7 +363,7 @@ struct EngineInner {
 
 #[uniffi::export]
 impl Engine {
-    /// 创建默认引擎：名为「未命名工程」的空工程 + 6 个内置命令 + 空历史栈。
+    /// 创建默认引擎：名为「未命名工程」的空工程 + 7 个内置命令 + 空历史栈。
     #[uniffi::constructor]
     pub fn new() -> Result<Arc<Self>, FfiError> {
         let project = Project::new("未命名工程")?;
@@ -400,7 +408,7 @@ impl Engine {
         Ok(history_dto(&guard.history))
     }
 
-    /// 已注册命令的元数据（含 6 个内置命令）。
+    /// 已注册命令的元数据（含 7 个内置命令）。
     pub fn commands(&self) -> Vec<CommandInfoDto> {
         self.bus
             .registry()

@@ -804,7 +804,7 @@ public func FfiConverterTypeBridge_lift(_ handle: UInt64) throws -> Bridge {
 public protocol EngineProtocol: AnyObject, Sendable {
     
     /**
-     * 已注册命令的元数据（含 6 个内置命令）。
+     * 已注册命令的元数据（含 7 个内置命令）。
      */
     func commands()  -> [CommandInfoDto]
     
@@ -912,7 +912,7 @@ open class Engine: EngineProtocol, @unchecked Sendable {
         return try! rustCall { uniffi_hgis_ffi_fn_clone_engine(self.handle, $0) }
     }
     /**
-     * 创建默认引擎：名为「未命名工程」的空工程 + 6 个内置命令 + 空历史栈。
+     * 创建默认引擎：名为「未命名工程」的空工程 + 7 个内置命令 + 空历史栈。
      */
 public convenience init()throws  {
     let handle =
@@ -937,7 +937,7 @@ public convenience init()throws  {
 
     
     /**
-     * 已注册命令的元数据（含 6 个内置命令）。
+     * 已注册命令的元数据（含 7 个内置命令）。
      */
 open func commands() -> [CommandInfoDto]  {
     return try!  FfiConverterSequenceTypeCommandInfoDto.lift(try! rustCall() {
@@ -3311,6 +3311,14 @@ public enum EngineEventDto: Equatable, Hashable {
          */view: ViewDto
     )
     /**
+     * 设置工程坐标系标识。
+     */
+    case projectCrsChanged(
+        /**
+         * 新的坐标系标识（`None` 表示清空）。
+         */crs: String?
+    )
+    /**
      * 本桥接层尚未识别的引擎事件（`EngineEvent` 为 `#[non_exhaustive]`，新增事件时不会破坏兼容）。
      */
     case unknown(
@@ -3360,7 +3368,10 @@ public struct FfiConverterTypeEngineEventDto: FfiConverterRustBuffer {
         case 7: return .viewChanged(view: try FfiConverterTypeViewDto.read(from: &buf)
         )
         
-        case 8: return .unknown(debug: try FfiConverterString.read(from: &buf)
+        case 8: return .projectCrsChanged(crs: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        case 9: return .unknown(debug: try FfiConverterString.read(from: &buf)
         )
         
         default: throw UniffiInternalError.unexpectedEnumCase
@@ -3412,8 +3423,13 @@ public struct FfiConverterTypeEngineEventDto: FfiConverterRustBuffer {
             FfiConverterTypeViewDto.write(view, into: &buf)
             
         
-        case let .unknown(debug):
+        case let .projectCrsChanged(crs):
             writeInt(&buf, Int32(8))
+            FfiConverterOptionString.write(crs, into: &buf)
+            
+        
+        case let .unknown(debug):
+            writeInt(&buf, Int32(9))
             FfiConverterString.write(debug, into: &buf)
             
         }
@@ -4008,7 +4024,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_hgis_ffi_checksum_method_rendercanvas_stats() != 15298) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_hgis_ffi_checksum_method_engine_commands() != 59394) {
+    if (uniffi_hgis_ffi_checksum_method_engine_commands() != 5821) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hgis_ffi_checksum_method_engine_execute() != 3890) {
@@ -4053,7 +4069,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_hgis_ffi_checksum_constructor_rendercanvas_new() != 36536) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_hgis_ffi_checksum_constructor_engine_new() != 49064) {
+    if (uniffi_hgis_ffi_checksum_constructor_engine_new() != 39257) {
         return InitializationResult.apiChecksumMismatch
     }
 

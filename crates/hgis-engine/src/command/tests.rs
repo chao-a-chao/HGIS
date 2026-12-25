@@ -222,7 +222,7 @@ fn schema_definition_validation() {
 #[test]
 fn metadata_serialization_and_builtin_registry() {
     let registry = CommandRegistry::with_builtins().expect("内置命令");
-    assert_eq!(registry.len(), 6);
+    assert_eq!(registry.len(), 7);
     assert_eq!(
         registry.ids(),
         vec![
@@ -231,6 +231,7 @@ fn metadata_serialization_and_builtin_registry() {
             id(builtin_ids::LAYER_REORDER),
             id(builtin_ids::LAYER_SET_VISIBILITY),
             id(builtin_ids::LAYER_SELECT_FEATURES),
+            id(builtin_ids::LAYER_OPEN_FILE),
             id(builtin_ids::VIEW_SET),
         ]
     );
@@ -1140,6 +1141,149 @@ fn non_undoable_view_set_does_not_touch_history() {
     assert_eq!(outcome.label, "添加图层");
     assert!(session.layers().is_empty());
     assert_eq!(history.undo_depth(), 0);
+}
+
+
+#[test]
+fn builtin_open_file_command_adds_layers_sets_crs_and_fits_view_undoable() {
+    use std::path::Path;
+
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures");
+    let bus = bus();
+    let mut session = test_session();
+    let mut history = UndoStack::new();
+
+    // 视口先同步（view.set 不可撤销，不产生历史）
+    bus.execute(
+        &mut session,
+        &id(builtin_ids::VIEW_SET),
+        json!({"viewport_width": 800.0, "viewport_height": 600.0}),
+        &ExecuteOptions::new(),
+    )
+    .expect("设置视口");
+    assert_eq!(history.undo_depth(), 0);
+
+    let geojson = fixtures.join("sample.geojson");
+    let outcome = bus
+        .execute_in_transaction(
+            &mut session,
+            &mut history,
+            &id(builtin_ids::LAYER_OPEN_FILE),
+            json!({"path": geojson.to_string_lossy()}),
+            &ExecuteOptions::new(),
+        )
+        .expect("打开 GeoJSON");
+    let value = outcome.value.clone().expect("返回值");
+    assert_eq!(value["layers"][0]["layer_id"], 1);
+    assert_eq!(value["layers"][0]["name"], "sample");
+    assert_eq!(value["layers"][0]["feature_count"], 2);
+    assert_eq!(value["layers"][0]["crs"], "EPSG:4326");
+    assert_eq!(value["crs"], "EPSG:4326");
+
+    assert_eq!(session.layers().len(), 1);
+    let layer = &session.layers()[0];
+    assert_eq!(layer.name, "sample");
+    assert_eq!(layer.source.as_deref(), Some(geojson.to_string_lossy().as_ref()));
+    assert_eq!(layer.symbol.as_deref(), Some("point:blue"));
+    assert_eq!(session.project().crs.as_deref(), Some("EPSG:4326"));
+
+    // 视图适配到范围中心，并保留视口
+    let view = session.view();
+    assert!((view.center_x - (116.4 + 121.47) / 2.0).abs() < 1e-6);
+    assert!((view.center_y - (39.9 + 31.23) / 2.0).abs() < 1e-6);
+    assert!(view.scale > 0.0 && view.scale.is_finite());
+    assert_eq!((view.viewport_width, view.viewport_height), (800.0, 600.0));
+    let expected_scale: f64 = (800.0_f64 / (5.07 * 1.1)).min(600.0 / (8.67 * 1.1));
+    assert!((view.scale - expected_scale).abs() < 1e-6, "scale={}", view.scale);
+
+    // 事件按顺序：图层 → CRS → 视图
+    assert!(matches!(outcome.events[0], EngineEvent::LayerAdded { .. }));
+    assert_eq!(
+        outcome.events[1],
+        EngineEvent::ProjectCrsChanged {
+            crs: Some("EPSG:4326".to_string())
+        }
+    );
+    assert!(matches!(outcome.events[2], EngineEvent::ViewChanged { .. }));
+    assert_eq!(history.undo_depth(), 1);
+    assert_eq!(history.undo_label(), Some("打开数据文件"));
+
+    // 撤销：图层、CRS 与视图一起还原
+    let undone = bus.undo(&mut session, &mut history).expect("撤销").expect("有记录");
+    assert_eq!(undone.label, "打开数据文件");
+    assert!(session.layers().is_empty());
+    assert_eq!(session.project().crs, None);
+    assert_eq!(session.view().center_x, 0.0);
+    assert_eq!(session.view().scale, 1.0);
+    assert_eq!(session.view().viewport_width, 800.0);
+
+    // 重做：再次得到图层与 CRS
+    let redone = bus.redo(&mut session, &mut history).expect("重做").expect("有记录");
+    assert_eq!(redone.label, "打开数据文件");
+    assert_eq!(session.layers().len(), 1);
+    assert_eq!(session.project().crs.as_deref(), Some("EPSG:4326"));
+
+    // GeoPackage 多图层：全部打开并跳过已设置的 CRS；fit=false 不改视图
+    let gpkg = fixtures.join("sample.gpkg");
+    let before_view = session.view();
+    let outcome = bus
+        .execute_in_transaction(
+            &mut session,
+            &mut history,
+            &id(builtin_ids::LAYER_OPEN_FILE),
+            json!({"path": gpkg.to_string_lossy(), "fit": false}),
+            &ExecuteOptions::new(),
+        )
+        .expect("打开 GeoPackage");
+    assert_eq!(session.layers().len(), 3);
+    assert_eq!(session.layers()[1].name, "Cities");
+    assert_eq!(session.layers()[1].source.as_deref(), Some(format!("{}#cities", gpkg.to_string_lossy()).as_str()));
+    assert_eq!(session.layers()[2].name, "Roads");
+    assert_eq!(session.layers()[2].symbol.as_deref(), Some("line:blue"));
+    assert_eq!(session.view(), before_view);
+    assert_eq!(outcome.value.as_ref().unwrap()["layers"].as_array().unwrap().len(), 2);
+    assert_eq!(history.undo_depth(), 2);
+
+    // 指定 GeoPackage 图层 + 重命名
+    bus.execute_in_transaction(
+        &mut session,
+        &mut history,
+        &id(builtin_ids::LAYER_OPEN_FILE),
+        json!({"path": gpkg.to_string_lossy(), "layer": "Roads", "name": "道路网", "fit": false}),
+        &ExecuteOptions::new(),
+    )
+    .expect("打开指定图层");
+    assert_eq!(session.layers().len(), 4);
+    assert_eq!(session.layers()[3].name, "道路网");
+
+    // 不支持格式：可读错误、状态与历史不变
+    let before = session.clone();
+    let depth = history.undo_depth();
+    let err = bus
+        .execute_in_transaction(
+            &mut session,
+            &mut history,
+            &id(builtin_ids::LAYER_OPEN_FILE),
+            json!({"path": fixtures.join("sample.cpg").to_string_lossy()}),
+            &ExecuteOptions::new(),
+        )
+        .expect_err("不支持的格式");
+    assert!(err.to_string().contains("不支持的文件格式"), "{err}");
+    assert_eq!(session, before);
+    assert_eq!(history.undo_depth(), depth);
+
+    // 缺失参数与不存在文件
+    let err = bus
+        .execute_in_transaction(
+            &mut session,
+            &mut history,
+            &id(builtin_ids::LAYER_OPEN_FILE),
+            json!({"path": "/no/such/file.shp"}),
+            &ExecuteOptions::new(),
+        )
+        .expect_err("文件不存在");
+    assert!(err.to_string().contains("文件不存在"), "{err}");
+    assert_eq!(session, before);
 }
 
 #[test]

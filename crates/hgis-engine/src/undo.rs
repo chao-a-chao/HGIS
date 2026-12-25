@@ -672,6 +672,9 @@ fn invert_event(before: &Session, event: &EngineEvent) -> Result<EngineEvent> {
         EngineEvent::ViewChanged { .. } => Ok(EngineEvent::ViewChanged {
             view: before.view(),
         }),
+        EngineEvent::ProjectCrsChanged { .. } => Ok(EngineEvent::ProjectCrsChanged {
+            crs: before.project().crs.clone(),
+        }),
     }
 }
 
@@ -744,6 +747,7 @@ fn estimate_event_bytes(event: &EngineEvent) -> usize {
                 + 32
         }
         EngineEvent::ViewChanged { .. } => std::mem::size_of::<ViewState>(),
+        EngineEvent::ProjectCrsChanged { crs } => str_bytes(crs),
     }
 }
 

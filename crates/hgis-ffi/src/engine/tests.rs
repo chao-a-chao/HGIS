@@ -65,7 +65,7 @@ fn default_engine_state_and_commands() {
     assert_eq!(history.undo_depth, 0);
 
     let commands = engine.commands();
-    assert_eq!(commands.len(), 6, "6 个内置命令");
+    assert_eq!(commands.len(), 7, "7 个内置命令");
     let remove = commands
         .iter()
         .find(|info| info.id == "layer.remove")
@@ -365,6 +365,36 @@ fn selection_and_view_events_round_trip() {
     }
     assert_eq!(engine.view().unwrap().scale, 2.0);
     assert_eq!(collector.events().len(), 2);
+}
+
+#[test]
+fn open_file_publishes_project_crs_changed_and_round_trips() {
+    let engine = Engine::new().expect("引擎");
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("hgis-engine")
+        .join("tests")
+        .join("fixtures")
+        .join("sample.geojson");
+    let params = format!(r#"{{"path": "{}"}}"#, fixture.to_string_lossy());
+    let result = engine
+        .execute("layer.open_file".to_string(), params, false)
+        .expect("打开 GeoJSON");
+    assert_eq!(result.command_id, "layer.open_file");
+    assert!(result.events.iter().any(|event| matches!(
+        event,
+        EngineEventDto::ProjectCrsChanged { crs: Some(crs) } if crs == "EPSG:4326"
+    )), "应发布 ProjectCrsChanged：{:?}", result.events);
+    assert!(result.events.iter().any(|event| matches!(event, EngineEventDto::LayerAdded { .. })));
+    assert_eq!(engine.project().unwrap().crs.as_deref(), Some("EPSG:4326"));
+
+    let undone = engine.undo().expect("撤销").expect("有记录");
+    assert!(undone.events.iter().any(|event| matches!(
+        event,
+        EngineEventDto::ProjectCrsChanged { crs: None }
+    )), "撤销应还原工程 CRS：{:?}", undone.events);
+    assert_eq!(engine.project().unwrap().crs, None);
+    assert!(engine.layers().unwrap().is_empty());
 }
 
 #[test]

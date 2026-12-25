@@ -28,7 +28,7 @@ public final class EngineStore {
     public private(set) var lastError: String?
     /// 已完成的事件投影批次数（诊断与测试观测节流合并用）。
     public private(set) var projectionPasses: Int = 0
-    /// 已注册命令元数据（含 6 个内置命令）。
+    /// 已注册命令元数据（含 7 个内置命令）。
     public let commands: [EngineCommandInfo]
 
     @ObservationIgnored private let engine: Engine
@@ -87,7 +87,7 @@ public final class EngineStore {
         self.subscriptionId = engine.subscribe(listener: forwarder)
     }
 
-    /// 使用默认引擎（「未命名工程」+ 6 个内置命令）构造 Store。
+    /// 使用默认引擎（「未命名工程」+ 7 个内置命令）构造 Store。
     public convenience init(throttle: Duration = .milliseconds(16)) throws {
         try self.init(engine: Engine(), throttle: throttle)
     }
@@ -267,6 +267,8 @@ public final class EngineStore {
             selection = EngineSelection(activeLayer: activeLayer, selected: map)
         case .viewChanged(let view):
             self.view = EngineView(view)
+        case .projectCrsChanged(let crs):
+            self.project = project.withCrs(crs)
         case .unknown:
             break
         }

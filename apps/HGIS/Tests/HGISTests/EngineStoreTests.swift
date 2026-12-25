@@ -18,7 +18,7 @@ struct EngineStoreTests {
         #expect(store.lastError == nil)
         #expect(store.projectionPasses == 0)
         #expect(store.isSubscribed)
-        #expect(store.commands.count == 6)
+        #expect(store.commands.count == 7)
 
         let remove = store.commandInfo("layer.remove")
         #expect(remove?.requiresConfirmation == true)

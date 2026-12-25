@@ -4,6 +4,7 @@ import SwiftUI
 
 @main
 struct HGISApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var appearance = AppearanceStore()
 
     var body: some Scene {
@@ -13,7 +14,7 @@ struct HGISApp: App {
         }
         .defaultSize(width: 1280, height: 800)
         .commands {
-            HGISCommands(appearance: appearance)
+            HGISCommands(appearance: appearance, recents: .shared)
         }
 
         Settings {
@@ -22,11 +23,26 @@ struct HGISApp: App {
     }
 }
 
+/// 应用委托：接收 Finder / Dock 投递的文件打开请求（例如双击 `.hgisproj` 或数据文件）。
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func application(_ application: NSApplication, open urls: [URL]) {
+        FileOpenRouter.shared.route(urls)
+    }
+
+    func application(_ sender: NSApplication, openFiles filenames: [String]) {
+        FileOpenRouter.shared.route(filenames.map { URL(fileURLWithPath: $0) })
+        sender.reply(toOpenOrPrint: .success)
+    }
+}
+
 /// 应用菜单栏命令：新建窗口、面板停靠、外观、全屏与关于。
 struct HGISCommands: Commands {
     @ObservedObject var appearance: AppearanceStore
+    @ObservedObject var recents: RecentFilesStore
     @FocusedValue(\.dockLayout) private var dock
     @FocusedValue(\.mapInteraction) private var mapInteraction
+    @FocusedValue(\.fileOpen) private var fileOpen
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
@@ -35,6 +51,30 @@ struct HGISCommands: Commands {
                 openWindow(id: "main")
             }
             .keyboardShortcut("n", modifiers: .command)
+            Divider()
+            Button("打开数据…") {
+                fileOpen?.openPanel()
+            }
+            .keyboardShortcut("o", modifiers: .command)
+            .disabled(fileOpen == nil)
+            Menu("最近打开") {
+                if recents.paths.isEmpty {
+                    Button("暂无最近打开") {}
+                        .disabled(true)
+                } else {
+                    ForEach(recents.paths, id: \.self) { path in
+                        Button(FileOpenController.recentMenuTitle(for: path)) {
+                            fileOpen?.openRecent(path)
+                        }
+                        .disabled(fileOpen == nil)
+                        .help(path)
+                    }
+                    Divider()
+                    Button("清除最近打开") {
+                        recents.removeAll()
+                    }
+                }
+            }
         }
 
         CommandGroup(after: .appInfo) {

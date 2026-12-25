@@ -46,6 +46,17 @@ public struct EngineProject: Equatable, Hashable, Sendable {
         self.path = dto.path
         self.crs = dto.crs
     }
+
+    public init(name: String, path: String?, crs: String?) {
+        self.name = name
+        self.path = path
+        self.crs = crs
+    }
+
+    /// 坐标系变更后的新值（投影更新用，不修改原值）。
+    func withCrs(_ crs: String?) -> EngineProject {
+        EngineProject(name: name, path: path, crs: crs)
+    }
 }
 
 /// 图层条目（Swift 友好投影，来源 `LayerDto`；数据本体由数据层/Rust 持有）。
