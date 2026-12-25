@@ -376,6 +376,22 @@ pub struct PrimitiveScene {
     pub polygons: Vec<PolygonShape>,
 }
 
+/// 批量检查点实例坐标是否全部有限。
+fn all_positions_finite_points(points: &[PointInstance]) -> bool {
+    points
+        .iter()
+        .all(|p| p.position[0].is_finite() && p.position[1].is_finite())
+}
+
+/// 批量检查折线顶点是否全部有限。
+fn all_positions_finite_lines(lines: &[LineStrip]) -> bool {
+    lines.iter().all(|line| {
+        line.points
+            .iter()
+            .all(|p| p[0].is_finite() && p[1].is_finite())
+    })
+}
+
 impl PrimitiveScene {
     /// 创建空场景。
     pub fn new() -> Self {
@@ -394,10 +410,22 @@ impl PrimitiveScene {
         Ok(())
     }
 
+    /// 追加一个已校验的点实例（批量路径用；跳过逐点校验，由调用方保证参数合法，
+    /// 最终仍由 [`Self::validate`] / [`PreparedPrimitives::prepare`] 兜底校验）。
+    pub fn push_point_unchecked(&mut self, point: PointInstance) {
+        self.points.push(point);
+    }
+
     /// 追加一条折线。
     pub fn push_line(&mut self, points: Vec<[f32; 2]>, style: LineStyle) -> Result<()> {
         self.lines.push(LineStrip::new(points, style)?);
         Ok(())
+    }
+
+    /// 追加一条已校验的折线（批量路径用；样式由调用方校验一次，坐标有限性由
+    /// [`Self::validate`] 兜底）。
+    pub fn push_line_unchecked(&mut self, points: Vec<[f32; 2]>, style: LineStyle) {
+        self.lines.push(LineStrip { points, style });
     }
 
     /// 追加一个面带洞。
@@ -413,15 +441,45 @@ impl PrimitiveScene {
     }
 
     /// 校验场景内全部图元。
+    ///
+    /// 批量路径（`push_*_unchecked`）的热点在此：坐标有限性用 `is_finite` 的位运算等价形式
+    /// （`(x - x).abs() == 0.0` 等价于 `x.is_finite()`，且编译器可向量化），样式只对相邻变化时校验。
     pub fn validate(&self) -> Result<()> {
-        for point in &self.points {
-            point.validate()?;
-        }
-        for line in &self.lines {
-            for &point in &line.points {
-                validate_position(point, "折线")?;
+        if !all_positions_finite_points(&self.points) {
+            for point in &self.points {
+                validate_position(point.position, "点图元")?;
+                if !point.size.is_finite() || point.size <= 0.0 {
+                    return Err(HgisError::InvalidInput(format!(
+                        "点图元直径必须有限且 > 0，实际 {}",
+                        point.size
+                    )));
+                }
+                if !point.rotation.is_finite() {
+                    return Err(HgisError::InvalidInput(format!(
+                        "点图元旋转角必须有限，实际 {}",
+                        point.rotation
+                    )));
+                }
+                validate_color(point.color)?;
             }
-            line.style.validate()?;
+        }
+        if !all_positions_finite_lines(&self.lines) {
+            for line in &self.lines {
+                for &point in &line.points {
+                    validate_position(point, "折线")?;
+                }
+            }
+        }
+        let mut last_style: Option<LineStyle> = None;
+        for line in &self.lines {
+            let changed = match last_style {
+                Some(style) => style != line.style,
+                None => true,
+            };
+            if changed {
+                line.style.validate()?;
+                last_style = Some(line.style);
+            }
         }
         for polygon in &self.polygons {
             polygon.validate()?;
@@ -683,21 +741,6 @@ fn cap_code(cap: LineCap) -> f32 {
     }
 }
 
-fn dedup_points(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
-    let mut out: Vec<[f32; 2]> = Vec::with_capacity(points.len());
-    for &point in points {
-        if let Some(last) = out.last() {
-            let dx = point[0] - last[0];
-            let dy = point[1] - last[1];
-            if (dx * dx + dy * dy).sqrt() < MIN_SEGMENT_LEN {
-                continue;
-            }
-        }
-        out.push(point);
-    }
-    out
-}
-
 /// 把一条折线追加到 `geometry`（不做 GPU 上传）。
 ///
 /// 规则：相邻重复点被忽略；<2 个有效顶点不产生几何；内部折点若接近共线或 180° 折返则不加连接实例；
@@ -705,14 +748,15 @@ fn dedup_points(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
 /// 虚线参数写入每条线段实例的 `dash` 字段作为占位。
 pub fn append_line(geometry: &mut LineGeometry, strip: &LineStrip) -> Result<()> {
     strip.style.validate()?;
-    for &point in &strip.points {
-        validate_position(point, "折线")?;
-    }
-    let points = dedup_points(&strip.points);
-    if points.len() < 2 {
-        return Ok(());
-    }
+    append_line_validated(geometry, strip);
+    Ok(())
+}
 
+/// 追加已校验样式的折线（不重复校验样式；坐标有限性由 [`PrimitiveScene::validate`] 兜底）。
+///
+/// 去重在迭代中原地完成，不分配中间 `Vec`；构造阶段的循环即 `strip.points` 的长度，
+/// 与先构造去重列表再遍历完全等价。
+fn append_line_validated(geometry: &mut LineGeometry, strip: &LineStrip) {
     let style = strip.style;
     let half_width = style.half_width();
     let dash = style
@@ -721,71 +765,110 @@ pub fn append_line(geometry: &mut LineGeometry, strip: &LineStrip) -> Result<()>
         .unwrap_or([0.0; 4]);
     let cap = cap_code(style.cap);
 
-    for (index, pair) in points.windows(2).enumerate() {
-        let is_first = index == 0;
-        let is_last = index + 2 == points.len();
-        geometry.segments.push(SegmentInstance {
-            color: style.color,
-            p0: pair[0],
-            p1: pair[1],
-            half_width,
-            cap_start: if is_first { cap } else { OPEN_CAP },
-            cap_end: if is_last { cap } else { OPEN_CAP },
-            _pad: 0.0,
-            dash,
-        });
+    // 最近一次保留的顶点（去重基准）与前一个保留顶点（连接计算用）。
+    let mut prev_kept: Option<[f32; 2]> = None;
+    let mut last_kept: Option<[f32; 2]> = None;
+    // 当前折线产生的第一个/最后一个线段实例的下标（用于把两端端帽从 OPEN_CAP 改为 cap）。
+    let mut first_segment: Option<usize> = None;
+    let mut last_segment: Option<usize> = None;
+
+    for &point in &strip.points {
+        if let Some(last) = last_kept {
+            let dx = point[0] - last[0];
+            let dy = point[1] - last[1];
+            if (dx * dx + dy * dy).sqrt() < MIN_SEGMENT_LEN {
+                continue;
+            }
+            // 折点连接（prev_kept 一定是保留顶点，因此 d0 长度 ≥ MIN_SEGMENT_LEN）。
+            if let Some(prev) = prev_kept {
+                let d0 = [last[0] - prev[0], last[1] - prev[1]];
+                let d1 = [point[0] - last[0], point[1] - last[1]];
+                let len0 = (d0[0] * d0[0] + d0[1] * d0[1]).sqrt();
+                let len1 = (d1[0] * d1[0] + d1[1] * d1[1]).sqrt();
+                if len0 > f32::EPSILON && len1 > f32::EPSILON {
+                    let sin = (d0[0] * d1[1] - d0[1] * d1[0]) / (len0 * len1);
+                    if sin.abs() >= COLLINEAR_EPS {
+                        match style.join {
+                            LineJoin::Round => {
+                                geometry.round_joins.push(PointInstance {
+                                    color: style.color,
+                                    position: last,
+                                    size: style.width,
+                                    rotation: 0.0,
+                                });
+                            }
+                            LineJoin::Bevel | LineJoin::Miter => {
+                                let kind = if style.join == LineJoin::Miter {
+                                    1.0
+                                } else {
+                                    0.0
+                                };
+                                geometry.joins.push(JoinInstance {
+                                    color: style.color,
+                                    prev,
+                                    curr: last,
+                                    next: point,
+                                    _pad: [0.0; 2],
+                                    params: [half_width, style.miter_limit, kind, 0.0],
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            // 线段实例（起点端帽先写 OPEN_CAP，最后回填首段端帽）。
+            let index = geometry.segments.len();
+            if first_segment.is_none() {
+                first_segment = Some(index);
+            }
+            last_segment = Some(index);
+            geometry.segments.push(SegmentInstance {
+                color: style.color,
+                p0: last,
+                p1: point,
+                half_width,
+                cap_start: OPEN_CAP,
+                cap_end: OPEN_CAP,
+                _pad: 0.0,
+                dash,
+            });
+            prev_kept = Some(last);
+        }
+        last_kept = Some(point);
     }
 
-    for index in 1..points.len() - 1 {
-        let prev = points[index - 1];
-        let curr = points[index];
-        let next = points[index + 1];
-        let d0 = [curr[0] - prev[0], curr[1] - prev[1]];
-        let d1 = [next[0] - curr[0], next[1] - curr[1]];
-        let len0 = (d0[0] * d0[0] + d0[1] * d0[1]).sqrt();
-        let len1 = (d1[0] * d1[0] + d1[1] * d1[1]).sqrt();
-        if len0 <= f32::EPSILON || len1 <= f32::EPSILON {
-            continue;
-        }
-        let sin = (d0[0] * d1[1] - d0[1] * d1[0]) / (len0 * len1);
-        if sin.abs() < COLLINEAR_EPS {
-            continue;
-        }
-        match style.join {
-            LineJoin::Round => {
-                geometry.round_joins.push(PointInstance {
-                    color: style.color,
-                    position: curr,
-                    size: style.width,
-                    rotation: 0.0,
-                });
-            }
-            LineJoin::Bevel | LineJoin::Miter => {
-                let kind = if style.join == LineJoin::Miter {
-                    1.0
-                } else {
-                    0.0
-                };
-                geometry.joins.push(JoinInstance {
-                    color: style.color,
-                    prev,
-                    curr,
-                    next,
-                    _pad: [0.0; 2],
-                    params: [half_width, style.miter_limit, kind, 0.0],
-                });
-            }
+    if let (Some(first), Some(last)) = (first_segment, last_segment) {
+        if first == last {
+            geometry.segments[first].cap_start = cap;
+            geometry.segments[first].cap_end = cap;
+        } else {
+            geometry.segments[first].cap_start = cap;
+            geometry.segments[last].cap_end = cap;
         }
     }
-
-    Ok(())
 }
 
 /// 构建一组折线的线几何（顺序与输入一致）。
 pub fn build_line_geometry(strips: &[LineStrip]) -> Result<LineGeometry> {
     let mut geometry = LineGeometry::default();
+    // 预分配：按折线顶点总数估算线段/连接数（普通折线每多 1 个顶点约 1 条线段 + 1 个连接），
+    // 避免百万级线段时反复倍增扩容；估算偏大时只多占内存、不影响语义。
+    let vertices: usize = strips.iter().map(|strip| strip.points.len()).sum();
+    let lines = strips.len();
+    geometry.segments.reserve(vertices.saturating_sub(lines));
+    geometry.joins.reserve(vertices.saturating_sub(lines * 2));
+    // 同一批折线通常共享样式：校验一次样式（相同样式直接复用，避免逐条重复校验颜色/宽度）
+    let mut last_style: Option<LineStyle> = None;
     for strip in strips {
-        append_line(&mut geometry, strip)?;
+        let style_changed = match &last_style {
+            Some(style) => *style != strip.style,
+            None => true,
+        };
+        if style_changed {
+            strip.style.validate()?;
+            last_style = Some(strip.style);
+        }
+        append_line_validated(&mut geometry, strip);
     }
     Ok(geometry)
 }
