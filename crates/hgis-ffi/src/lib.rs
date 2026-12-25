@@ -11,7 +11,12 @@ use std::time::Duration;
 uniffi::setup_scaffolding!();
 
 mod canvas;
+mod engine;
 pub use canvas::{CanvasFrameStats, CanvasInfo, CanvasSize, RenderCanvas, canvas_physical_size};
+pub use engine::{
+    CommandInfoDto, CommandResultDto, Engine, EngineEventDto, EngineEventListener, HistoryDto,
+    HistoryResultDto, LayerDto, LayerSelectionDto, ProjectDto, SelectionDto, ViewDto,
+};
 
 /// 暴露给 Swift 的错误类型（由 `hgis_core::HgisError` 映射而来）。
 #[derive(Debug, thiserror::Error, uniffi::Error)]

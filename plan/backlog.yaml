@@ -660,6 +660,18 @@ epics:
         deliverable: Swift 类型封装、事件投影、Observable 状态、命令调用辅助
         acceptance: 图层增删事件能驱动 UI 更新；无重复状态
         verify: xcodebuild test
+        status: done
+        note: >-
+          hgis-ffi 新增 engine 模块（engine.rs / engine/tests.rs 8 测试）：Engine 对象（Mutex<Session+UndoStack>
+          + CommandBus + 监听器表）、EngineEventListener（#[uniffi::export(foreign)] 回调接口）、ProjectDto/LayerDto/
+          SelectionDto/ViewDto/HistoryDto/CommandInfoDto/CommandResultDto/HistoryResultDto/EngineEventDto（7 种事件 +
+          Unknown）；execute 走 execute_in_transaction、undo/redo 走 CommandBus，事件在释放会话锁后推送（避免回调
+          重入死锁）；参数 JSON 规则与错误映射；cargo xtask gen-bindings 重新生成 Swift/C 绑定。HGISKit 新增
+          EngineTypes.swift（EngineError + EngineProject/Layer/Selection/View/History/CommandInfo/CommandResult/
+          HistoryResult）与 EngineStore.swift（@MainActor @Observable，只读投影 + 16ms 节流合并 + execute/executeAsync/
+          executeWithConfirmation/undo/redo + 主线程 assumeIsolated / 后台线程 Task 切主线程）；EngineStoreTests 8 测试；
+          docs/23 口径；./apps/HGIS/scripts/test.sh 24 项全过；cargo xtask ci 全绿。
+        done_at: 2026-12-25
 
   - id: E05
     phase: P0

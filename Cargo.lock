@@ -904,6 +904,7 @@ dependencies = [
  "hgis-geom",
  "hgis-map",
  "hgis-render",
+ "serde_json",
  "thiserror",
  "tokio",
  "uniffi",

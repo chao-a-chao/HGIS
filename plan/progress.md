@@ -1,24 +1,24 @@
 # HGIS 进度看板
 
 > 本文件由 `ruby plan/tools/plan.rb board` 从 `plan/backlog.yaml` 生成，请勿手工编辑。
-> 最近生成：2026-12-24 17:37（Asia/Shanghai）
+> 最近生成：2026-12-25 14:11（Asia/Shanghai）
 
 ## 总进度
 
 | 指标 | 数值 |
 | --- | --- |
 | 任务总数 | 193 |
-| 已完成 | 29（15.0%） |
+| 已完成 | 30（15.5%） |
 | 进行中 | 0 |
 | 待验收 | 0 |
 | 阻塞 | 0 |
-| 当前可执行 | 28 |
+| 当前可执行 | 30 |
 
 ## 分阶段进度
 
 | 阶段 | 名称 | 总数 | 完成 | 进行中 | 阻塞 | 待验收 | 完成率 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P0 | 底座打通 | 43 | 29 | 0 | 0 | 0 | 67.4% |
+| P0 | 底座打通 | 43 | 30 | 0 | 0 | 0 | 69.8% |
 | P1 | 制图 MVP | 57 | 0 | 0 | 0 | 0 | 0.0% |
 | P2 | 编辑 + 核心地理处理 | 45 | 0 | 0 | 0 | 0 | 0.0% |
 | P3 | 扩展模块全量 | 28 | 0 | 0 | 0 | 0 | 0.0% |
@@ -31,18 +31,19 @@
 | T0034 | P0 | LOD 四叉树几何瓦片 | L | `cargo bench -p hgis-render lod` |
 | T0035 | P0 | 栅格渲染 | L | `cargo bench -p hgis-render raster` |
 | T0036 | P0 | 文字 SDF 图集 | L | `cargo test -p hgis-render text` |
-| T0043 | P0 | Swift Bridge 与状态 Store | M | `xcodebuild test` |
 | T0050 | P0 | 主窗口与停靠系统 | M | `xcodebuild test + 手工验收` |
+| T0051 | P0 | 内容列表 TOC | M | `xcodebuild test` |
+| T0052 | P0 | 地图视图交互与状态栏 | M | `手工验收` |
+| T0053 | P0 | 打开文件、拖放、最近打开与文件关联 | M | `xcodebuild test + 手工验收` |
 | T0054 | P0 | 命令面板 | M | `手工验收` |
 | T0061 | P0 | 500MB GeoPackage 打开基准 | M | `cargo xtask bench gpkg` |
 | T0062 | P0 | 脏数据回归集 | M | `cargo test -p hgis-data dirty` |
 | T1001 | P1 | .hgisproj 工程格式 | L | `cargo test -p hgis-engine project` |
 | T1003 | P1 | 图层模型扩展 | M | `cargo test -p hgis-map layers` |
-| T1005 | P1 | 定义查询与 where 解析器 | L | `cargo test -p hgis-data where_clause` |
-| T1006 | P1 | 连接与汇总 | M | `cargo test -p hgis-data join` |
 
 ## 最近完成
 
+- T0043 Swift Bridge 与状态 Store（2026-12-25）
 - T0042 Undo/Redo 事务框架（2026-12-24）
 - T0041 命令注册表与命令总线（2026-12-24）
 - T0040 Session/Project 模型与事件（2026-12-24）
@@ -62,7 +63,6 @@
 - T0015 中国坐标系测试集与校验（2026-12-24）
 - T0014 测地量算（2026-12-24）
 - T0013 动态投影变换管线（2026-12-24）
-- T0012 CRS 类型与解析（2026-12-24）
 
 ## 阶段 Epic 概览
 
@@ -70,7 +70,7 @@
 - **E01 几何与坐标**：6/6
 - **E02 数据层 MVP**：9/9
 - **E03 渲染底座**：4/8
-- **E04 引擎与桥接**：3/4
+- **E04 引擎与桥接**：4/4
 - **E05 应用壳 MVP**：0/5
 - **E06 验证与基准**：0/4
 - **E10 工程与地图文档**：0/7

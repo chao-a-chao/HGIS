@@ -482,7 +482,13 @@ fileprivate final class UniffiHandleMap<T>: @unchecked Sendable {
 
 
 // Public interface members begin here.
-
+// Magic number for the Rust proxy to call using the same mechanism as every other method,
+// to free the callback once it's dropped by Rust.
+private let IDX_CALLBACK_FREE: Int32 = 0
+// Callback return codes
+private let UNIFFI_CALLBACK_SUCCESS: Int32 = 0
+private let UNIFFI_CALLBACK_ERROR: Int32 = 1
+private let UNIFFI_CALLBACK_UNEXPECTED_ERROR: Int32 = 2
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
@@ -545,6 +551,30 @@ fileprivate struct FfiConverterDouble: FfiConverterPrimitive {
 
     public static func write(_ value: Double, into buf: inout [UInt8]) {
         writeDouble(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterBool : FfiConverter {
+    typealias FfiType = Int8
+    typealias SwiftType = Bool
+
+    public static func lift(_ value: Int8) throws -> Bool {
+        return value != 0
+    }
+
+    public static func lower(_ value: Bool) -> Int8 {
+        return value ? 1 : 0
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Bool {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: Bool, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
     }
 }
 
@@ -758,6 +788,566 @@ public func FfiConverterTypeBridge_lift(_ handle: UInt64) throws -> Bridge {
 #endif
 @Sendable public func FfiConverterTypeBridge_lower(_ value: Bridge) -> UInt64 {
     return FfiConverterTypeBridge.lower(value)
+}
+
+
+
+
+
+
+/**
+ * 引擎桥接对象：持有会话、命令总线、历史栈与事件订阅。
+ *
+ * 所有变更都必须经 [`Engine::execute`] / [`Engine::undo`] / [`Engine::redo`]（单向数据流），
+ * 读方法只做状态镜像；`Session` 写模型为单线程互斥保护。
+ */
+public protocol EngineProtocol: AnyObject, Sendable {
+    
+    /**
+     * 已注册命令的元数据（含 6 个内置命令）。
+     */
+    func commands()  -> [CommandInfoDto]
+    
+    /**
+     * 执行命令（同步）：参数以 JSON 对象传入；破坏性命令需 `confirm = true`。
+     *
+     * 命令在事务中执行（成功入历史栈、失败回滚），成功后在释放会话锁之后把事件推送给订阅者。
+     */
+    func execute(commandId: String, paramsJson: String, confirm: Bool) throws  -> CommandResultDto
+    
+    /**
+     * 历史栈摘要。
+     */
+    func history() throws  -> HistoryDto
+    
+    /**
+     * 图层列表（顺序即绘制顺序，索引 0 在最下层）。
+     */
+    func layers() throws  -> [LayerDto]
+    
+    /**
+     * 当前订阅者数量。
+     */
+    func listenerCount()  -> UInt32
+    
+    /**
+     * 工程元数据。
+     */
+    func project() throws  -> ProjectDto
+    
+    /**
+     * 重做最近一次撤销（无可重做记录时返回 `None`），成功后推送原事件。
+     */
+    func redo() throws  -> HistoryResultDto?
+    
+    /**
+     * 选择状态。
+     */
+    func selection() throws  -> SelectionDto
+    
+    /**
+     * 订阅引擎事件，返回订阅 ID（事件在触发操作所在的线程按顺序回调）。
+     */
+    func subscribe(listener: EngineEventListener)  -> UInt64
+    
+    /**
+     * 撤销最近一条历史（无可撤销记录时返回 `None`），成功后推送逆事件。
+     */
+    func undo() throws  -> HistoryResultDto?
+    
+    /**
+     * 取消订阅；返回是否存在该订阅。
+     */
+    func unsubscribe(subscriptionId: UInt64)  -> Bool
+    
+    /**
+     * 视图状态。
+     */
+    func view() throws  -> ViewDto
+    
+}
+/**
+ * 引擎桥接对象：持有会话、命令总线、历史栈与事件订阅。
+ *
+ * 所有变更都必须经 [`Engine::execute`] / [`Engine::undo`] / [`Engine::redo`]（单向数据流），
+ * 读方法只做状态镜像；`Session` 写模型为单线程互斥保护。
+ */
+open class Engine: EngineProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_hgis_ffi_fn_clone_engine(self.handle, $0) }
+    }
+    /**
+     * 创建默认引擎：名为「未命名工程」的空工程 + 6 个内置命令 + 空历史栈。
+     */
+public convenience init()throws  {
+    let handle =
+        try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_constructor_engine_new(uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_hgis_ffi_fn_free_engine(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * 已注册命令的元数据（含 6 个内置命令）。
+     */
+open func commands() -> [CommandInfoDto]  {
+    return try!  FfiConverterSequenceTypeCommandInfoDto.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_engine_commands(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * 执行命令（同步）：参数以 JSON 对象传入；破坏性命令需 `confirm = true`。
+     *
+     * 命令在事务中执行（成功入历史栈、失败回滚），成功后在释放会话锁之后把事件推送给订阅者。
+     */
+open func execute(commandId: String, paramsJson: String, confirm: Bool)throws  -> CommandResultDto  {
+    return try  FfiConverterTypeCommandResultDto_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_engine_execute(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(commandId),
+        FfiConverterString.lower(paramsJson),
+        FfiConverterBool.lower(confirm),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * 历史栈摘要。
+     */
+open func history()throws  -> HistoryDto  {
+    return try  FfiConverterTypeHistoryDto_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_engine_history(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * 图层列表（顺序即绘制顺序，索引 0 在最下层）。
+     */
+open func layers()throws  -> [LayerDto]  {
+    return try  FfiConverterSequenceTypeLayerDto.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_engine_layers(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * 当前订阅者数量。
+     */
+open func listenerCount() -> UInt32  {
+    return try!  FfiConverterUInt32.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_engine_listener_count(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * 工程元数据。
+     */
+open func project()throws  -> ProjectDto  {
+    return try  FfiConverterTypeProjectDto_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_engine_project(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * 重做最近一次撤销（无可重做记录时返回 `None`），成功后推送原事件。
+     */
+open func redo()throws  -> HistoryResultDto?  {
+    return try  FfiConverterOptionTypeHistoryResultDto.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_engine_redo(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * 选择状态。
+     */
+open func selection()throws  -> SelectionDto  {
+    return try  FfiConverterTypeSelectionDto_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_engine_selection(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * 订阅引擎事件，返回订阅 ID（事件在触发操作所在的线程按顺序回调）。
+     */
+open func subscribe(listener: EngineEventListener) -> UInt64  {
+    return try!  FfiConverterUInt64.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_engine_subscribe(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeEngineEventListener_lower(listener),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * 撤销最近一条历史（无可撤销记录时返回 `None`），成功后推送逆事件。
+     */
+open func undo()throws  -> HistoryResultDto?  {
+    return try  FfiConverterOptionTypeHistoryResultDto.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_engine_undo(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * 取消订阅；返回是否存在该订阅。
+     */
+open func unsubscribe(subscriptionId: UInt64) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_engine_unsubscribe(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt64.lower(subscriptionId),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * 视图状态。
+     */
+open func view()throws  -> ViewDto  {
+    return try  FfiConverterTypeViewDto_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_engine_view(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEngine: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = Engine
+
+    public static func lift(_ handle: UInt64) throws -> Engine {
+        return Engine(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: Engine) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Engine {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: Engine, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEngine_lift(_ handle: UInt64) throws -> Engine {
+    return try FfiConverterTypeEngine.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeEngine_lower(_ value: Engine) -> UInt64 {
+    return FfiConverterTypeEngine.lower(value)
+}
+
+
+
+
+
+
+/**
+ * 引擎事件监听器（由 Swift 实现；`on_events` 在触发操作所在的线程被调用）。
+ *
+ * 回调期间桥接层不持有任何内部锁，Swift 侧可在回调里安全地再次调用 [`Engine`] 的只读方法
+ * （但不要在同一线程里同步执行新命令，以免事件乱序；推荐投递到主线程合并后投影）。
+ */
+public protocol EngineEventListener: AnyObject, Sendable {
+    
+    /**
+     * 接收一批按顺序排列的引擎事件（一次命令/撤销/重做产生的全部事件）。
+     */
+    func onEvents(events: [EngineEventDto]) 
+    
+}
+/**
+ * 引擎事件监听器（由 Swift 实现；`on_events` 在触发操作所在的线程被调用）。
+ *
+ * 回调期间桥接层不持有任何内部锁，Swift 侧可在回调里安全地再次调用 [`Engine`] 的只读方法
+ * （但不要在同一线程里同步执行新命令，以免事件乱序；推荐投递到主线程合并后投影）。
+ */
+open class EngineEventListenerImpl: EngineEventListener, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_hgis_ffi_fn_clone_engineeventlistener(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_hgis_ffi_fn_free_engineeventlistener(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * 接收一批按顺序排列的引擎事件（一次命令/撤销/重做产生的全部事件）。
+     */
+open func onEvents(events: [EngineEventDto])  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_engineeventlistener_on_events(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceTypeEngineEventDto.lower(events),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceEngineEventListener {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceEngineEventListener = UniffiVTableCallbackInterfaceEngineEventListener(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterTypeEngineEventListener.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface EngineEventListener: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterTypeEngineEventListener.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface EngineEventListener: handle missing in uniffiClone")
+            }
+        },
+        onEvents: { (
+            uniffiHandle: UInt64,
+            events: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            nonisolated(unsafe) let events = events
+
+            let makeCall: @Sendable () throws -> () = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeEngineEventListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onEvents(
+                     events: try FfiConverterSequenceTypeEngineEventDto.lift(events)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceEngineEventListener> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceEngineEventListener>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitEngineEventListener() {
+    uniffi_hgis_ffi_fn_init_callback_vtable_engineeventlistener(UniffiCallbackInterfaceEngineEventListener.vtablePtr)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEngineEventListener: FfiConverter {
+    fileprivate static let handleMap = UniffiHandleMap<EngineEventListener>()
+
+    typealias FfiType = UInt64
+    typealias SwiftType = EngineEventListener
+
+    public static func lift(_ handle: UInt64) throws -> EngineEventListener {
+        if ((handle & 1) == 0) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return EngineEventListenerImpl(unsafeFromHandle: handle)
+        } else {
+            // Swift-generated handle, get the object from the handle map
+            return try handleMap.remove(handle: handle)
+        }
+    }
+
+    public static func lower(_ value: EngineEventListener) -> UInt64 {
+         if let rustImpl = value as? EngineEventListenerImpl {
+             // Rust-implemented object.  Clone the handle and return it
+            return rustImpl.uniffiCloneHandle()
+         } else {
+            // Swift object, generate a new vtable handle and return that.
+            return handleMap.insert(obj: value)
+         }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EngineEventListener {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: EngineEventListener, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEngineEventListener_lift(_ handle: UInt64) throws -> EngineEventListener {
+    return try FfiConverterTypeEngineEventListener.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeEngineEventListener_lower(_ value: EngineEventListener) -> UInt64 {
+    return FfiConverterTypeEngineEventListener.lower(value)
 }
 
 
@@ -1376,6 +1966,580 @@ public func FfiConverterTypeCanvasSize_lift(_ buf: RustBuffer) throws -> CanvasS
 
 
 /**
+ * 命令元数据（[`CommandMetadata`] 的镜像，供 Swift 生成菜单/命令面板与确认提示）。
+ */
+public struct CommandInfoDto: Equatable, Hashable {
+    /**
+     * 稳定命令 ID。
+     */
+    public var id: String
+    /**
+     * 显示名。
+     */
+    public var title: String
+    /**
+     * 说明（无说明时为空串）。
+     */
+    public var description: String
+    /**
+     * 分组/分类。
+     */
+    public var category: String
+    /**
+     * 图标标识。
+     */
+    public var icon: String?
+    /**
+     * 是否为破坏性操作（执行前需用户确认）。
+     */
+    public var requiresConfirmation: Bool
+    /**
+     * 是否可撤销。
+     */
+    public var undoable: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 稳定命令 ID。
+         */id: String, 
+        /**
+         * 显示名。
+         */title: String, 
+        /**
+         * 说明（无说明时为空串）。
+         */description: String, 
+        /**
+         * 分组/分类。
+         */category: String, 
+        /**
+         * 图标标识。
+         */icon: String?, 
+        /**
+         * 是否为破坏性操作（执行前需用户确认）。
+         */requiresConfirmation: Bool, 
+        /**
+         * 是否可撤销。
+         */undoable: Bool) {
+        self.id = id
+        self.title = title
+        self.description = description
+        self.category = category
+        self.icon = icon
+        self.requiresConfirmation = requiresConfirmation
+        self.undoable = undoable
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CommandInfoDto: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCommandInfoDto: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CommandInfoDto {
+        return
+            try CommandInfoDto(
+                id: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                description: FfiConverterString.read(from: &buf), 
+                category: FfiConverterString.read(from: &buf), 
+                icon: FfiConverterOptionString.read(from: &buf), 
+                requiresConfirmation: FfiConverterBool.read(from: &buf), 
+                undoable: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CommandInfoDto, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterString.write(value.description, into: &buf)
+        FfiConverterString.write(value.category, into: &buf)
+        FfiConverterOptionString.write(value.icon, into: &buf)
+        FfiConverterBool.write(value.requiresConfirmation, into: &buf)
+        FfiConverterBool.write(value.undoable, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCommandInfoDto_lift(_ buf: RustBuffer) throws -> CommandInfoDto {
+    return try FfiConverterTypeCommandInfoDto.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeCommandInfoDto_lower(_ value: CommandInfoDto) -> RustBuffer {
+    return FfiConverterTypeCommandInfoDto.lower(value)
+}
+
+
+/**
+ * 命令执行结果（事件增量 + 可选 JSON 返回值 + 最新历史摘要）。
+ */
+public struct CommandResultDto: Equatable, Hashable {
+    /**
+     * 执行的命令 ID。
+     */
+    public var commandId: String
+    /**
+     * 本次执行产生的事件（按应用顺序；失败/取消时不会返回结果）。
+     */
+    public var events: [EngineEventDto]
+    /**
+     * 处理器返回的 JSON 值（无返回值时为 `None`）。
+     */
+    public var valueJson: String?
+    /**
+     * 执行后的历史栈摘要。
+     */
+    public var history: HistoryDto
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 执行的命令 ID。
+         */commandId: String, 
+        /**
+         * 本次执行产生的事件（按应用顺序；失败/取消时不会返回结果）。
+         */events: [EngineEventDto], 
+        /**
+         * 处理器返回的 JSON 值（无返回值时为 `None`）。
+         */valueJson: String?, 
+        /**
+         * 执行后的历史栈摘要。
+         */history: HistoryDto) {
+        self.commandId = commandId
+        self.events = events
+        self.valueJson = valueJson
+        self.history = history
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CommandResultDto: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCommandResultDto: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CommandResultDto {
+        return
+            try CommandResultDto(
+                commandId: FfiConverterString.read(from: &buf), 
+                events: FfiConverterSequenceTypeEngineEventDto.read(from: &buf), 
+                valueJson: FfiConverterOptionString.read(from: &buf), 
+                history: FfiConverterTypeHistoryDto.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CommandResultDto, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.commandId, into: &buf)
+        FfiConverterSequenceTypeEngineEventDto.write(value.events, into: &buf)
+        FfiConverterOptionString.write(value.valueJson, into: &buf)
+        FfiConverterTypeHistoryDto.write(value.history, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCommandResultDto_lift(_ buf: RustBuffer) throws -> CommandResultDto {
+    return try FfiConverterTypeCommandResultDto.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeCommandResultDto_lower(_ value: CommandResultDto) -> RustBuffer {
+    return FfiConverterTypeCommandResultDto.lower(value)
+}
+
+
+/**
+ * 历史栈摘要（供 Swift 展示 Undo/Redo 菜单与按钮状态）。
+ */
+public struct HistoryDto: Equatable, Hashable {
+    /**
+     * 是否可撤销。
+     */
+    public var canUndo: Bool
+    /**
+     * 下一次撤销的标签。
+     */
+    public var undoLabel: String?
+    /**
+     * 是否可重做。
+     */
+    public var canRedo: Bool
+    /**
+     * 下一次重做的标签。
+     */
+    public var redoLabel: String?
+    /**
+     * 撤销栈深度。
+     */
+    public var undoDepth: UInt32
+    /**
+     * 重做栈深度。
+     */
+    public var redoDepth: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 是否可撤销。
+         */canUndo: Bool, 
+        /**
+         * 下一次撤销的标签。
+         */undoLabel: String?, 
+        /**
+         * 是否可重做。
+         */canRedo: Bool, 
+        /**
+         * 下一次重做的标签。
+         */redoLabel: String?, 
+        /**
+         * 撤销栈深度。
+         */undoDepth: UInt32, 
+        /**
+         * 重做栈深度。
+         */redoDepth: UInt32) {
+        self.canUndo = canUndo
+        self.undoLabel = undoLabel
+        self.canRedo = canRedo
+        self.redoLabel = redoLabel
+        self.undoDepth = undoDepth
+        self.redoDepth = redoDepth
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HistoryDto: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHistoryDto: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HistoryDto {
+        return
+            try HistoryDto(
+                canUndo: FfiConverterBool.read(from: &buf), 
+                undoLabel: FfiConverterOptionString.read(from: &buf), 
+                canRedo: FfiConverterBool.read(from: &buf), 
+                redoLabel: FfiConverterOptionString.read(from: &buf), 
+                undoDepth: FfiConverterUInt32.read(from: &buf), 
+                redoDepth: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HistoryDto, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.canUndo, into: &buf)
+        FfiConverterOptionString.write(value.undoLabel, into: &buf)
+        FfiConverterBool.write(value.canRedo, into: &buf)
+        FfiConverterOptionString.write(value.redoLabel, into: &buf)
+        FfiConverterUInt32.write(value.undoDepth, into: &buf)
+        FfiConverterUInt32.write(value.redoDepth, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHistoryDto_lift(_ buf: RustBuffer) throws -> HistoryDto {
+    return try FfiConverterTypeHistoryDto.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHistoryDto_lower(_ value: HistoryDto) -> RustBuffer {
+    return FfiConverterTypeHistoryDto.lower(value)
+}
+
+
+/**
+ * 撤销/重做结果。
+ */
+public struct HistoryResultDto: Equatable, Hashable {
+    /**
+     * 动作类型（`commit` / `undo` / `redo` / `rollback`）。
+     */
+    public var action: String
+    /**
+     * 事务标签。
+     */
+    public var label: String
+    /**
+     * 实际应用的事件序列（撤销为逆事件，重做为原事件）。
+     */
+    public var events: [EngineEventDto]
+    /**
+     * 应用后的历史栈摘要。
+     */
+    public var history: HistoryDto
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 动作类型（`commit` / `undo` / `redo` / `rollback`）。
+         */action: String, 
+        /**
+         * 事务标签。
+         */label: String, 
+        /**
+         * 实际应用的事件序列（撤销为逆事件，重做为原事件）。
+         */events: [EngineEventDto], 
+        /**
+         * 应用后的历史栈摘要。
+         */history: HistoryDto) {
+        self.action = action
+        self.label = label
+        self.events = events
+        self.history = history
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HistoryResultDto: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHistoryResultDto: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HistoryResultDto {
+        return
+            try HistoryResultDto(
+                action: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                events: FfiConverterSequenceTypeEngineEventDto.read(from: &buf), 
+                history: FfiConverterTypeHistoryDto.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HistoryResultDto, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.action, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterSequenceTypeEngineEventDto.write(value.events, into: &buf)
+        FfiConverterTypeHistoryDto.write(value.history, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHistoryResultDto_lift(_ buf: RustBuffer) throws -> HistoryResultDto {
+    return try FfiConverterTypeHistoryResultDto.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHistoryResultDto_lower(_ value: HistoryResultDto) -> RustBuffer {
+    return FfiConverterTypeHistoryResultDto.lower(value)
+}
+
+
+/**
+ * 图层条目（[`LayerEntry`] 的镜像）。
+ */
+public struct LayerDto: Equatable, Hashable {
+    /**
+     * 稳定图层 ID。
+     */
+    public var id: UInt64
+    /**
+     * 图层显示名。
+     */
+    public var name: String
+    /**
+     * 数据源引用（未绑定数据时为 `None`）。
+     */
+    public var source: String?
+    /**
+     * 符号引用（默认符号时为 `None`）。
+     */
+    public var symbol: String?
+    /**
+     * 是否可见。
+     */
+    public var visible: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 稳定图层 ID。
+         */id: UInt64, 
+        /**
+         * 图层显示名。
+         */name: String, 
+        /**
+         * 数据源引用（未绑定数据时为 `None`）。
+         */source: String?, 
+        /**
+         * 符号引用（默认符号时为 `None`）。
+         */symbol: String?, 
+        /**
+         * 是否可见。
+         */visible: Bool) {
+        self.id = id
+        self.name = name
+        self.source = source
+        self.symbol = symbol
+        self.visible = visible
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LayerDto: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLayerDto: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LayerDto {
+        return
+            try LayerDto(
+                id: FfiConverterUInt64.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                source: FfiConverterOptionString.read(from: &buf), 
+                symbol: FfiConverterOptionString.read(from: &buf), 
+                visible: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LayerDto, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterOptionString.write(value.source, into: &buf)
+        FfiConverterOptionString.write(value.symbol, into: &buf)
+        FfiConverterBool.write(value.visible, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLayerDto_lift(_ buf: RustBuffer) throws -> LayerDto {
+    return try FfiConverterTypeLayerDto.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLayerDto_lower(_ value: LayerDto) -> RustBuffer {
+    return FfiConverterTypeLayerDto.lower(value)
+}
+
+
+/**
+ * 单个图层的选择集（`selected` 映射的展开形式，保持图层 ID 升序）。
+ */
+public struct LayerSelectionDto: Equatable, Hashable {
+    /**
+     * 图层 ID。
+     */
+    public var layerId: UInt64
+    /**
+     * 选中的要素 ID（升序去重）。
+     */
+    public var featureIds: [UInt64]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 图层 ID。
+         */layerId: UInt64, 
+        /**
+         * 选中的要素 ID（升序去重）。
+         */featureIds: [UInt64]) {
+        self.layerId = layerId
+        self.featureIds = featureIds
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LayerSelectionDto: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLayerSelectionDto: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LayerSelectionDto {
+        return
+            try LayerSelectionDto(
+                layerId: FfiConverterUInt64.read(from: &buf), 
+                featureIds: FfiConverterSequenceUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LayerSelectionDto, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.layerId, into: &buf)
+        FfiConverterSequenceUInt64.write(value.featureIds, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLayerSelectionDto_lift(_ buf: RustBuffer) throws -> LayerSelectionDto {
+    return try FfiConverterTypeLayerSelectionDto.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLayerSelectionDto_lower(_ value: LayerSelectionDto) -> RustBuffer {
+    return FfiConverterTypeLayerSelectionDto.lower(value)
+}
+
+
+/**
  * 异步 `ping` 的返回信息。
  */
 public struct PingInfo: Equatable, Hashable {
@@ -1444,6 +2608,470 @@ public func FfiConverterTypePingInfo_lift(_ buf: RustBuffer) throws -> PingInfo 
 @Sendable public func FfiConverterTypePingInfo_lower(_ value: PingInfo) -> RustBuffer {
     return FfiConverterTypePingInfo.lower(value)
 }
+
+
+/**
+ * 工程元数据（[`Project`] 的 Swift 友好镜像）。
+ */
+public struct ProjectDto: Equatable, Hashable {
+    /**
+     * 工程名称。
+     */
+    public var name: String
+    /**
+     * 工程文件路径（未保存时为 `None`）。
+     */
+    public var path: String?
+    /**
+     * 坐标系标识（未设置时为 `None`）。
+     */
+    public var crs: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 工程名称。
+         */name: String, 
+        /**
+         * 工程文件路径（未保存时为 `None`）。
+         */path: String?, 
+        /**
+         * 坐标系标识（未设置时为 `None`）。
+         */crs: String?) {
+        self.name = name
+        self.path = path
+        self.crs = crs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ProjectDto: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeProjectDto: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ProjectDto {
+        return
+            try ProjectDto(
+                name: FfiConverterString.read(from: &buf), 
+                path: FfiConverterOptionString.read(from: &buf), 
+                crs: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ProjectDto, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterOptionString.write(value.path, into: &buf)
+        FfiConverterOptionString.write(value.crs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeProjectDto_lift(_ buf: RustBuffer) throws -> ProjectDto {
+    return try FfiConverterTypeProjectDto.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeProjectDto_lower(_ value: ProjectDto) -> RustBuffer {
+    return FfiConverterTypeProjectDto.lower(value)
+}
+
+
+/**
+ * 选择状态（[`Selection`] 的镜像）。
+ */
+public struct SelectionDto: Equatable, Hashable {
+    /**
+     * 活动图层（无活动图层时为 `None`）。
+     */
+    public var activeLayer: UInt64?
+    /**
+     * 各图层选中的要素（按图层 ID 升序）。
+     */
+    public var selected: [LayerSelectionDto]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 活动图层（无活动图层时为 `None`）。
+         */activeLayer: UInt64?, 
+        /**
+         * 各图层选中的要素（按图层 ID 升序）。
+         */selected: [LayerSelectionDto]) {
+        self.activeLayer = activeLayer
+        self.selected = selected
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SelectionDto: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSelectionDto: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SelectionDto {
+        return
+            try SelectionDto(
+                activeLayer: FfiConverterOptionUInt64.read(from: &buf), 
+                selected: FfiConverterSequenceTypeLayerSelectionDto.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SelectionDto, into buf: inout [UInt8]) {
+        FfiConverterOptionUInt64.write(value.activeLayer, into: &buf)
+        FfiConverterSequenceTypeLayerSelectionDto.write(value.selected, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSelectionDto_lift(_ buf: RustBuffer) throws -> SelectionDto {
+    return try FfiConverterTypeSelectionDto.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSelectionDto_lower(_ value: SelectionDto) -> RustBuffer {
+    return FfiConverterTypeSelectionDto.lower(value)
+}
+
+
+/**
+ * 视图状态（[`ViewState`] 的镜像，字段与相机一一对应）。
+ */
+public struct ViewDto: Equatable, Hashable {
+    /**
+     * 视口中心的地图 X 坐标。
+     */
+    public var centerX: Double
+    /**
+     * 视口中心的地图 Y 坐标。
+     */
+    public var centerY: Double
+    /**
+     * 每地图单位对应的屏幕像素数。
+     */
+    public var scale: Double
+    /**
+     * 地图顺时针旋转角（弧度）。
+     */
+    public var rotation: Double
+    /**
+     * 视口宽度（物理像素）。
+     */
+    public var viewportWidth: Double
+    /**
+     * 视口高度（物理像素）。
+     */
+    public var viewportHeight: Double
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 视口中心的地图 X 坐标。
+         */centerX: Double, 
+        /**
+         * 视口中心的地图 Y 坐标。
+         */centerY: Double, 
+        /**
+         * 每地图单位对应的屏幕像素数。
+         */scale: Double, 
+        /**
+         * 地图顺时针旋转角（弧度）。
+         */rotation: Double, 
+        /**
+         * 视口宽度（物理像素）。
+         */viewportWidth: Double, 
+        /**
+         * 视口高度（物理像素）。
+         */viewportHeight: Double) {
+        self.centerX = centerX
+        self.centerY = centerY
+        self.scale = scale
+        self.rotation = rotation
+        self.viewportWidth = viewportWidth
+        self.viewportHeight = viewportHeight
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ViewDto: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeViewDto: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ViewDto {
+        return
+            try ViewDto(
+                centerX: FfiConverterDouble.read(from: &buf), 
+                centerY: FfiConverterDouble.read(from: &buf), 
+                scale: FfiConverterDouble.read(from: &buf), 
+                rotation: FfiConverterDouble.read(from: &buf), 
+                viewportWidth: FfiConverterDouble.read(from: &buf), 
+                viewportHeight: FfiConverterDouble.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ViewDto, into buf: inout [UInt8]) {
+        FfiConverterDouble.write(value.centerX, into: &buf)
+        FfiConverterDouble.write(value.centerY, into: &buf)
+        FfiConverterDouble.write(value.scale, into: &buf)
+        FfiConverterDouble.write(value.rotation, into: &buf)
+        FfiConverterDouble.write(value.viewportWidth, into: &buf)
+        FfiConverterDouble.write(value.viewportHeight, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeViewDto_lift(_ buf: RustBuffer) throws -> ViewDto {
+    return try FfiConverterTypeViewDto.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeViewDto_lower(_ value: ViewDto) -> RustBuffer {
+    return FfiConverterTypeViewDto.lower(value)
+}
+
+
+/**
+ * 引擎事件（[`EngineEvent`] 的镜像；字段语义与引擎一致，均为「变更后」值）。
+ */
+
+public enum EngineEventDto: Equatable, Hashable {
+    
+    /**
+     * 载入工程：替换工程元数据、图层集合与视图，清空选择。
+     */
+    case projectLoaded(
+        /**
+         * 工程元数据。
+         */project: ProjectDto, 
+        /**
+         * 图层集合。
+         */layers: [LayerDto], 
+        /**
+         * 视图状态。
+         */view: ViewDto
+    )
+    /**
+     * 新增图层（插入到 `index`）。
+     */
+    case layerAdded(
+        /**
+         * 新图层条目。
+         */layer: LayerDto, 
+        /**
+         * 插入位置（0 起）。
+         */index: UInt64
+    )
+    /**
+     * 删除图层（同时清理其选择；若为活动图层则清空活动图层）。
+     */
+    case layerRemoved(
+        /**
+         * 被删除的图层 ID。
+         */layerId: UInt64
+    )
+    /**
+     * 调整图层顺序：把 `layer_id` 移动到 `index`。
+     */
+    case layerReordered(
+        /**
+         * 图层 ID。
+         */layerId: UInt64, 
+        /**
+         * 目标位置（0 起）。
+         */index: UInt64
+    )
+    /**
+     * 设置图层可见性。
+     */
+    case visibilityChanged(
+        /**
+         * 图层 ID。
+         */layerId: UInt64, 
+        /**
+         * 新的可见性。
+         */visible: Bool
+    )
+    /**
+     * 替换选择状态。
+     */
+    case selectionChanged(
+        /**
+         * 活动图层。
+         */activeLayer: UInt64?, 
+        /**
+         * 各图层选中要素（按图层 ID 升序）。
+         */selected: [LayerSelectionDto]
+    )
+    /**
+     * 设置视图状态。
+     */
+    case viewChanged(
+        /**
+         * 新的视图状态。
+         */view: ViewDto
+    )
+    /**
+     * 本桥接层尚未识别的引擎事件（`EngineEvent` 为 `#[non_exhaustive]`，新增事件时不会破坏兼容）。
+     */
+    case unknown(
+        /**
+         * 事件调试文本。
+         */debug: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension EngineEventDto: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeEngineEventDto: FfiConverterRustBuffer {
+    typealias SwiftType = EngineEventDto
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> EngineEventDto {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .projectLoaded(project: try FfiConverterTypeProjectDto.read(from: &buf), layers: try FfiConverterSequenceTypeLayerDto.read(from: &buf), view: try FfiConverterTypeViewDto.read(from: &buf)
+        )
+        
+        case 2: return .layerAdded(layer: try FfiConverterTypeLayerDto.read(from: &buf), index: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 3: return .layerRemoved(layerId: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 4: return .layerReordered(layerId: try FfiConverterUInt64.read(from: &buf), index: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 5: return .visibilityChanged(layerId: try FfiConverterUInt64.read(from: &buf), visible: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 6: return .selectionChanged(activeLayer: try FfiConverterOptionUInt64.read(from: &buf), selected: try FfiConverterSequenceTypeLayerSelectionDto.read(from: &buf)
+        )
+        
+        case 7: return .viewChanged(view: try FfiConverterTypeViewDto.read(from: &buf)
+        )
+        
+        case 8: return .unknown(debug: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: EngineEventDto, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .projectLoaded(project,layers,view):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeProjectDto.write(project, into: &buf)
+            FfiConverterSequenceTypeLayerDto.write(layers, into: &buf)
+            FfiConverterTypeViewDto.write(view, into: &buf)
+            
+        
+        case let .layerAdded(layer,index):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeLayerDto.write(layer, into: &buf)
+            FfiConverterUInt64.write(index, into: &buf)
+            
+        
+        case let .layerRemoved(layerId):
+            writeInt(&buf, Int32(3))
+            FfiConverterUInt64.write(layerId, into: &buf)
+            
+        
+        case let .layerReordered(layerId,index):
+            writeInt(&buf, Int32(4))
+            FfiConverterUInt64.write(layerId, into: &buf)
+            FfiConverterUInt64.write(index, into: &buf)
+            
+        
+        case let .visibilityChanged(layerId,visible):
+            writeInt(&buf, Int32(5))
+            FfiConverterUInt64.write(layerId, into: &buf)
+            FfiConverterBool.write(visible, into: &buf)
+            
+        
+        case let .selectionChanged(activeLayer,selected):
+            writeInt(&buf, Int32(6))
+            FfiConverterOptionUInt64.write(activeLayer, into: &buf)
+            FfiConverterSequenceTypeLayerSelectionDto.write(selected, into: &buf)
+            
+        
+        case let .viewChanged(view):
+            writeInt(&buf, Int32(7))
+            FfiConverterTypeViewDto.write(view, into: &buf)
+            
+        
+        case let .unknown(debug):
+            writeInt(&buf, Int32(8))
+            FfiConverterString.write(debug, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeEngineEventDto_lift(_ buf: RustBuffer) throws -> EngineEventDto {
+    return try FfiConverterTypeEngineEventDto.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeEngineEventDto_lower(_ value: EngineEventDto) -> RustBuffer {
+    return FfiConverterTypeEngineEventDto.lower(value)
+}
+
 
 
 /**
@@ -1547,6 +3175,203 @@ public func FfiConverterTypeFfiError_lift(_ buf: RustBuffer) throws -> FfiError 
 #endif
 @Sendable public func FfiConverterTypeFfiError_lower(_ value: FfiError) -> RustBuffer {
     return FfiConverterTypeFfiError.lower(value)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionUInt64: FfiConverterRustBuffer {
+    typealias SwiftType = UInt64?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt64.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt64.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
+    typealias SwiftType = String?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterString.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterString.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeHistoryResultDto: FfiConverterRustBuffer {
+    typealias SwiftType = HistoryResultDto?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeHistoryResultDto.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeHistoryResultDto.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceUInt64: FfiConverterRustBuffer {
+    typealias SwiftType = [UInt64]
+
+    public static func write(_ value: [UInt64], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterUInt64.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UInt64] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [UInt64]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterUInt64.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeCommandInfoDto: FfiConverterRustBuffer {
+    typealias SwiftType = [CommandInfoDto]
+
+    public static func write(_ value: [CommandInfoDto], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeCommandInfoDto.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [CommandInfoDto] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [CommandInfoDto]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeCommandInfoDto.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeLayerDto: FfiConverterRustBuffer {
+    typealias SwiftType = [LayerDto]
+
+    public static func write(_ value: [LayerDto], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLayerDto.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LayerDto] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LayerDto]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLayerDto.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeLayerSelectionDto: FfiConverterRustBuffer {
+    typealias SwiftType = [LayerSelectionDto]
+
+    public static func write(_ value: [LayerSelectionDto], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLayerSelectionDto.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LayerSelectionDto] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LayerSelectionDto]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLayerSelectionDto.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeEngineEventDto: FfiConverterRustBuffer {
+    typealias SwiftType = [EngineEventDto]
+
+    public static func write(_ value: [EngineEventDto], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeEngineEventDto.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [EngineEventDto] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [EngineEventDto]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeEngineEventDto.read(from: &buf))
+        }
+        return seq
+    }
 }
 private let UNIFFI_RUST_FUTURE_POLL_READY: Int8 = 0
 private let UNIFFI_RUST_FUTURE_POLL_WAKE: Int8 = 1
@@ -1706,13 +3531,56 @@ private let initializationResult: InitializationResult = {
     if (uniffi_hgis_ffi_checksum_method_rendercanvas_stats() != 15298) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_hgis_ffi_checksum_method_engine_commands() != 59394) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_engine_execute() != 3890) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_engine_history() != 2150) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_engine_layers() != 23414) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_engine_listener_count() != 44838) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_engine_project() != 41926) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_engine_redo() != 30078) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_engine_selection() != 30208) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_engine_subscribe() != 53169) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_engine_undo() != 44429) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_engine_unsubscribe() != 25985) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_engine_view() != 43965) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_engineeventlistener_on_events() != 27776) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_hgis_ffi_checksum_constructor_bridge_new() != 49807) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hgis_ffi_checksum_constructor_rendercanvas_new() != 36536) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_hgis_ffi_checksum_constructor_engine_new() != 49064) {
+        return InitializationResult.apiChecksumMismatch
+    }
 
+    uniffiCallbackInitEngineEventListener()
     return InitializationResult.ok
 }()
 

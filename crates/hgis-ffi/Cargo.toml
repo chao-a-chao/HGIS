@@ -23,6 +23,7 @@ hgis-data.workspace = true
 hgis-map.workspace = true
 hgis-render.workspace = true
 hgis-engine.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 uniffi = { workspace = true, features = ["tokio"] }

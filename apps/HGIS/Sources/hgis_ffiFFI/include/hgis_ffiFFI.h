@@ -243,6 +243,22 @@ typedef void (*UniffiForeignFutureCompleteVoid)(uint64_t, UniffiForeignFutureRes
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_ENGINE_EVENT_LISTENER_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_ENGINE_EVENT_LISTENER_METHOD0
+typedef void (*UniffiCallbackInterfaceEngineEventListenerMethod0)(uint64_t, RustBuffer, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_ENGINE_EVENT_LISTENER
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_ENGINE_EVENT_LISTENER
+typedef struct UniffiVTableCallbackInterfaceEngineEventListener {
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+    UniffiCallbackInterfaceClone _Nonnull uniffiClone;
+    UniffiCallbackInterfaceEngineEventListenerMethod0 _Nonnull onEvents;
+} UniffiVTableCallbackInterfaceEngineEventListener;
+
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_CLONE_BRIDGE
 #define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_CLONE_BRIDGE
 uint64_t uniffi_hgis_ffi_fn_clone_bridge(uint64_t handle, RustCallStatus *_Nonnull out_status
@@ -312,6 +328,102 @@ void uniffi_hgis_ffi_fn_method_rendercanvas_set_clear_color(uint64_t ptr, double
 #ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_STATS
 #define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_STATS
 RustBuffer uniffi_hgis_ffi_fn_method_rendercanvas_stats(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_CLONE_ENGINE
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_CLONE_ENGINE
+uint64_t uniffi_hgis_ffi_fn_clone_engine(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_FREE_ENGINE
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_FREE_ENGINE
+void uniffi_hgis_ffi_fn_free_engine(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_CONSTRUCTOR_ENGINE_NEW
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_CONSTRUCTOR_ENGINE_NEW
+uint64_t uniffi_hgis_ffi_fn_constructor_engine_new(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_COMMANDS
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_COMMANDS
+RustBuffer uniffi_hgis_ffi_fn_method_engine_commands(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_EXECUTE
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_EXECUTE
+RustBuffer uniffi_hgis_ffi_fn_method_engine_execute(uint64_t ptr, RustBuffer command_id, RustBuffer params_json, int8_t confirm, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_HISTORY
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_HISTORY
+RustBuffer uniffi_hgis_ffi_fn_method_engine_history(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_LAYERS
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_LAYERS
+RustBuffer uniffi_hgis_ffi_fn_method_engine_layers(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_LISTENER_COUNT
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_LISTENER_COUNT
+uint32_t uniffi_hgis_ffi_fn_method_engine_listener_count(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_PROJECT
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_PROJECT
+RustBuffer uniffi_hgis_ffi_fn_method_engine_project(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_REDO
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_REDO
+RustBuffer uniffi_hgis_ffi_fn_method_engine_redo(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_SELECTION
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_SELECTION
+RustBuffer uniffi_hgis_ffi_fn_method_engine_selection(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_SUBSCRIBE
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_SUBSCRIBE
+uint64_t uniffi_hgis_ffi_fn_method_engine_subscribe(uint64_t ptr, uint64_t listener, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_UNDO
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_UNDO
+RustBuffer uniffi_hgis_ffi_fn_method_engine_undo(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_UNSUBSCRIBE
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_UNSUBSCRIBE
+int8_t uniffi_hgis_ffi_fn_method_engine_unsubscribe(uint64_t ptr, uint64_t subscription_id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_VIEW
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINE_VIEW
+RustBuffer uniffi_hgis_ffi_fn_method_engine_view(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_CLONE_ENGINEEVENTLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_CLONE_ENGINEEVENTLISTENER
+uint64_t uniffi_hgis_ffi_fn_clone_engineeventlistener(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_FREE_ENGINEEVENTLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_FREE_ENGINEEVENTLISTENER
+void uniffi_hgis_ffi_fn_free_engineeventlistener(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_INIT_CALLBACK_VTABLE_ENGINEEVENTLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_INIT_CALLBACK_VTABLE_ENGINEEVENTLISTENER
+void uniffi_hgis_ffi_fn_init_callback_vtable_engineeventlistener(const UniffiVTableCallbackInterfaceEngineEventListener* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINEEVENTLISTENER_ON_EVENTS
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_ENGINEEVENTLISTENER_ON_EVENTS
+void uniffi_hgis_ffi_fn_method_engineeventlistener_on_events(uint64_t ptr, RustBuffer events, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_FUNC_FAIL
@@ -666,6 +778,84 @@ uint16_t uniffi_hgis_ffi_checksum_method_rendercanvas_stats(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_COMMANDS
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_COMMANDS
+uint16_t uniffi_hgis_ffi_checksum_method_engine_commands(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_EXECUTE
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_EXECUTE
+uint16_t uniffi_hgis_ffi_checksum_method_engine_execute(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_HISTORY
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_HISTORY
+uint16_t uniffi_hgis_ffi_checksum_method_engine_history(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_LAYERS
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_LAYERS
+uint16_t uniffi_hgis_ffi_checksum_method_engine_layers(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_LISTENER_COUNT
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_LISTENER_COUNT
+uint16_t uniffi_hgis_ffi_checksum_method_engine_listener_count(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_PROJECT
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_PROJECT
+uint16_t uniffi_hgis_ffi_checksum_method_engine_project(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_REDO
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_REDO
+uint16_t uniffi_hgis_ffi_checksum_method_engine_redo(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_SELECTION
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_SELECTION
+uint16_t uniffi_hgis_ffi_checksum_method_engine_selection(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_SUBSCRIBE
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_SUBSCRIBE
+uint16_t uniffi_hgis_ffi_checksum_method_engine_subscribe(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_UNDO
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_UNDO
+uint16_t uniffi_hgis_ffi_checksum_method_engine_undo(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_UNSUBSCRIBE
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_UNSUBSCRIBE
+uint16_t uniffi_hgis_ffi_checksum_method_engine_unsubscribe(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_VIEW
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINE_VIEW
+uint16_t uniffi_hgis_ffi_checksum_method_engine_view(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINEEVENTLISTENER_ON_EVENTS
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_ENGINEEVENTLISTENER_ON_EVENTS
+uint16_t uniffi_hgis_ffi_checksum_method_engineeventlistener_on_events(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_CONSTRUCTOR_BRIDGE_NEW
 #define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_CONSTRUCTOR_BRIDGE_NEW
 uint16_t uniffi_hgis_ffi_checksum_constructor_bridge_new(void
@@ -675,6 +865,12 @@ uint16_t uniffi_hgis_ffi_checksum_constructor_bridge_new(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_CONSTRUCTOR_RENDERCANVAS_NEW
 #define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_CONSTRUCTOR_RENDERCANVAS_NEW
 uint16_t uniffi_hgis_ffi_checksum_constructor_rendercanvas_new(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_CONSTRUCTOR_ENGINE_NEW
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_CONSTRUCTOR_ENGINE_NEW
+uint16_t uniffi_hgis_ffi_checksum_constructor_engine_new(void
     
 );
 #endif
