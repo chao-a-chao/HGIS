@@ -844,6 +844,15 @@ epics:
         deliverable: GBK 字段、Z/M、自相交、空几何、断线样例与断言
         acceptance: 全部可读并产生预期 loss notice
         verify: cargo test -p hgis-data dirty
+        status: done
+        done_at: "2026-12-26"
+        note: >-
+          新增 crates/hgis-data/tests/dirty_regression.rs（11 项脏数据回归测试，函数名均以 dirty_ 开头，程序化生成样例并在结束时清理）：
+          GBK 字段（中文正确解码、非法字节替换为 U+FFFD 并产生 EncodingLoss、截断字段置空）、Z/M 几何降级二维并产生 DroppedZM、
+          自相交面/未闭合环/孤立洞环/非法 parts 偏移修复并产生 GeometryRepair（shp/shape.rs 新增自相交环检测）、
+          空几何与 Null shape 及空图层、.shp/.dbf/.shx 截断、非法记录头与声明长度错误、缺件等损坏场景；
+          全部可读不 panic 且 LossNotice 的 kind/record/field 精确匹配；cargo test -p hgis-data dirty 12 passed（含原有 1 项）、
+          cargo test -p hgis-data 95 + 11 passed；遗留：自相交仅检测并保留原环，未做拓扑拆分；CSV/GeoJSON/GeoPackage 无 LossNotice，断言集中在 Shapefile。
       - id: T0063
         title: ArcMap 渲染对照与 Phase 0 验收报告
         size: M
@@ -879,6 +888,16 @@ epics:
         deliverable: 组图层、底图图层、可见比例范围、锁定、图层顺序、选择显示模式
         acceptance: 组图层显隐/排序正确；比例范围切换无闪烁
         verify: cargo test -p hgis-map layers
+        status: done
+        done_at: "2026-12-26"
+        note: >-
+          hgis-map 新增 layer 模块（mod/scale/lock/selection/tree/tests）：ScaleRange 比例分母闭区间校验与 contains；
+          LayerLock（content/position）沿祖先组叠加与编辑守卫；SelectionMode（新建/添加/移除/交集）与 SelectionDisplayMode（高亮/仅显示选中/隐藏）；
+          LayerNode/GroupLayer/FeatureLayer/BasemapLayer 图层树，支持嵌套组、展开折叠、底图区分、全树 ID 唯一与名称校验、
+          effective_visible（自身与祖先可见且各级比例范围命中）；apply_scale 仅更新派生可见性、不增删重排节点（比例切换无闪烁）；
+          上移/下移/置顶/置底/移入组/移出组/按索引移动，越界、成环、非组目标返回错误且不改树；全模型 serde round-trip；
+          cargo test -p hgis-map layers 13 passed、cargo test -p hgis-map 13 passed；
+          遗留：组选择显示模式尚未向子图层继承；锁定不禁止选择；effective_visible/in_scale 作为派生字段随模型序列化。
       - id: T1004
         title: 图层属性面板
         size: M
@@ -963,6 +982,16 @@ epics:
         deliverable: 拉伸（线性/均衡/最小最大/标准差/百分比截断）、分类、唯一值、RGB、色带、NoData
         acceptance: 切换拉伸方式实时生效；色带 LUT 正确
         verify: cargo test -p hgis-render raster_symbol
+        status: done
+        done_at: "2026-12-26"
+        note: >-
+          hgis-render 新增 raster/raster_symbol.rs 与 raster_symbol_tests.rs，扩展 raster/stretch.rs、tile.rs、manager.rs：
+          RasterHistogram/RasterSampleStats（NoData 不参与统计）；StretchMethod 与 Stretch 新增 MinMax/StdDev/PercentClip/Equalize
+          （线性/最小最大、均衡、均值±nσ、百分比截断）；分类（等间隔/分位数/手动断点）、唯一值颜色表；RgbMapping 真彩色/多波段映射；
+          ColorRamp 新增 viridis/terrain/red_blue/reversed 与插值；NoData alpha 掩膜保持透明；RasterSymbolSpec 统一规格可 serde 往返；
+          RasterStyle color_table 变化纳入 StyleKey::affects_lut（切换拉伸/色带只重建 1 KiB LUT，ValueRange 归一化口径不变、瓦片不重传）；
+          cargo test -p hgis-render raster_symbol 11 passed、cargo test -p hgis-render 104 + 1 passed；
+          遗留：docs/25 栅格渲染口径待补充 T1016 新 API；GPU 端到端渲染与手工实时切换验收待上层接入。
       - id: T1017
         title: 符号属性与效果
         size: L
