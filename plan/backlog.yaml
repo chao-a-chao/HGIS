@@ -594,6 +594,21 @@ epics:
         deliverable: 纹理上传、mipmap、拉伸 LUT、波段组合占位、按需瓦片加载
         acceptance: 10000×10000 栅格流畅平移缩放；拉伸切换无卡顿
         verify: cargo bench -p hgis-render raster
+        status: done
+        note: >-
+          hgis-render 新增 raster 模块（stretch/tile/source/renderer/manager + raster.wgsl/mip.wgsl + tests.rs 14 测试
+          + benches/raster.rs）：ValueRange/Stretch::Linear/ColorRamp/RampStop/StretchLut（256 级 RGBA LUT，1 KiB）；
+          BandCombination（Single/Rgb 占位）与 TileImage（RGBA8 归一化 + NoData alpha 掩膜）；TileImageLru 字节 LRU；
+          RasterLevel 像素↔世界映射、RasterTileSource 抽象（GeoTiff 适配 + SyntheticRasterSource 程序化源）；
+          RasterRenderer（Rgba8Unorm 瓦片纹理 + mip.wgsl 逐级 2×2 盒式平均 mip 链 + 每图层 LUT/参数/采样器 + 三角带管线）；
+          RasterManager（select_level 按 need=base_px_per_world×camera.scale 取满足的最粗层、visible_tile_range floor/ceil
+          外扩预取、按需 read_window 归一化上传且每帧上传预算 4、CPU 256MiB/GPU 256MiB 预算 LRU 淘汰且本帧瓦片受保护、
+          波段/值域/data_version 变化失效重传、拉伸/色带变化仅重写 1 KiB LUT、不透明度/过滤不重传）；基准（10000×10000
+          单波段、1920×1080、512px 瓦片、含 GPU 完成等待）：平移 1.33ms/帧（≈753fps）、缩放（跨 level 0/1）1.42ms/帧
+          （≈705fps）、拉伸切换 1.34–1.47ms/帧（≈682–746fps，瓦片重传 0 次、LUT 每帧重建 1 次）、LUT 构建 0.64µs；
+          docs/25 口径；已知边界：仅北朝上栅格（重投影属 T1072）、RGB 占位、拉伸仅线性（T1016 扩展）、同步读取与主线程
+          mip 编码（后台预取/帧预算属 T0037）；cargo xtask ci 全绿。
+        done_at: 2026-12-25
       - id: T0036
         title: 文字 SDF 图集
         size: L

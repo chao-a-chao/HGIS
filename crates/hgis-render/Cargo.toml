@@ -28,3 +28,7 @@ harness = false
 [[bench]]
 name = "lod"
 harness = false
+
+[[bench]]
+name = "raster"
+harness = false

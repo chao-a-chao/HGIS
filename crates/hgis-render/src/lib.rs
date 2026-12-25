@@ -13,6 +13,7 @@ pub mod camera;
 pub mod canvas;
 pub mod lod;
 pub mod primitives;
+pub mod raster;
 pub mod scene;
 pub mod stats;
 
