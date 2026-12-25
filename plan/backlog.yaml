@@ -573,6 +573,20 @@ epics:
         deliverable: 瓦片划分、裁剪、简化、后台构建、父子 LOD 回退、LRU 与磁盘缓存
         acceptance: 百万要素平移缩放 ≥ 60fps；瓦片构建不阻塞渲染线程
         verify: cargo bench -p hgis-render lod
+        status: done
+        note: >-
+          hgis-render 新增 lod 模块（quadtree/simplify/clip/tile/builder/cache/manager + tests.rs 28 测试 + benches/lod.rs）：
+          QuadKey(level,x,y) 与 RootBounds（世界范围 + 512px 瓦片 + 最大层级，level_for_scale = round(log2(scale/base))）；
+          Douglas-Peucker 折线与环简化（保闭合/保形，显式栈）；Liang-Barsky 折线裁剪与 Sutherland-Hodgman 面/环裁剪（保留洞）；
+          build_tile（筛选 → 裁剪 → 简化 → 世界坐标 TileGeometry + 统计）；BuildService 后台线程池（请求队列、按代次取消过期
+          请求、try_recv/recv_timeout、shutdown）；TileLru 字节计费双向链表 LRU 与 .hgislod 磁盘缓存（魔数 HGSLOD01/版本/
+          指纹/FNV-1a 校验/配额淘汰/损坏检测）；LodManager（query 视口相交瓦片 + prefetch、update 接入后台结果 + 缓存/祖先
+          回退/按预算提交请求、compile/compile_with_queue 按图层顺序 + 管线顺序合并批次上传 GPU、CompiledLod::draw）；
+          性能：LRU 命中返回 Arc<TileData> 共享不克隆、tile_scene 用 Projector 预计算投影参数、project_tiles 按瓦片并行投影
+          （≤6 线程）、GpuBuffers 3 槽环形复用缓冲 + prepare_validated_with_buffers 跳过重复校验；基准（1920×1080，100 万点 +
+          10 万条 8 点折线）：平移 12.36ms/帧（≈81fps）、缩放（跨 level 2/3）9.05ms/帧（≈110fps）、后台构建期间 update
+          0.002ms/次；docs/24 口径；cargo xtask ci 全绿。
+        done_at: 2026-12-25
       - id: T0035
         title: 栅格渲染
         size: L
