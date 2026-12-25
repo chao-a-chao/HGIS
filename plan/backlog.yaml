@@ -754,6 +754,8 @@ epics:
         deliverable: 磨砂侧栏、工具栏、菜单栏、多窗口、全屏、深浅色
         acceptance: 侧栏/面板可拖拽停靠；外观符合 Apple HIG
         verify: xcodebuild test + 手工验收
+        status: review
+        note: 新增 DockSystem（左右可拖拽停靠/显隐/持久化/外观）、磨砂材质与窗口配置、菜单栏与多窗口；Swift 37 项测试通过，待人工验收拖拽与外观
       - id: T0051
         title: 内容列表 TOC
         size: M

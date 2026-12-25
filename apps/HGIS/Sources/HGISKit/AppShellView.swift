@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// 应用元信息（版本、名称）。后续 T0004 接入 Rust 引擎后由桥接层提供。
+/// 应用元信息（版本、名称）。
 public enum AppInfo {
     public static let name = "HGIS"
     public static let tagline = "macOS 原生 GIS"
@@ -12,7 +12,7 @@ public enum AppInfo {
     }
 }
 
-/// 侧边栏入口（T0003 仅占位，后续按模块接入真实视图）。
+/// 侧边栏入口（保留与停靠面板的兼容映射）。
 public enum SidebarItem: String, CaseIterable, Identifiable, Hashable, Sendable {
     case map
     case catalog
@@ -49,53 +49,82 @@ public enum SidebarItem: String, CaseIterable, Identifiable, Hashable, Sendable 
     }
 }
 
-/// 应用主壳：原生侧边栏（磨砂）+ 内容区 + 底部状态栏。
+/// 应用主壳：主内容地图画布 + 左右可拖拽停靠面板列 + 底部状态栏 + 工具栏。
 public struct AppShellView: View {
-    @State private var selection: SidebarItem? = .map
     @StateObject private var telemetry = CanvasTelemetry()
+    @StateObject private var dock: DockLayout
+    @StateObject private var appearance: AppearanceStore
 
-    public init() {}
+    @MainActor
+    public init(appearance: AppearanceStore? = nil) {
+        _dock = StateObject(wrappedValue: DockLayout())
+        _appearance = StateObject(wrappedValue: appearance ?? AppearanceStore())
+    }
 
     public var body: some View {
-        NavigationSplitView {
-            List(SidebarItem.allCases, selection: $selection) { item in
-                Label(item.title, systemImage: item.systemImage)
-                    .tag(item)
-            }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 200, ideal: 240, max: 320)
-            .safeAreaInset(edge: .bottom) {
-                SidebarFooter()
-            }
-        } detail: {
+        ZStack {
+            VisualEffectBackground(material: .underWindowBackground)
+                .ignoresSafeArea()
             VStack(spacing: 0) {
-                Group {
-                    switch selection ?? .map {
-                    case .map:
-                        ZStack(alignment: .topTrailing) {
-                            MapCanvasRepresentable(telemetry: telemetry)
-                            HudOverlay(telemetry: telemetry)
-                        }
-                    default:
-                        ContentPlaceholder(item: selection ?? .map)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                DockWorkspaceView(telemetry: telemetry, dock: dock)
                 Divider()
                 StatusBar(telemetry: telemetry)
             }
         }
+        .background(WindowConfigurator())
+        .preferredColorScheme(appearance.selection.colorScheme)
         .navigationTitle(AppInfo.name)
+        .focusedSceneValue(\.dockLayout, dock)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            ToolbarItem(placement: .navigation) {
+                Button {
+                    toggleLeftColumn()
+                } label: {
+                    Label("侧栏", systemImage: "sidebar.left")
+                }
+                .help("折叠/展开左侧面板")
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                Menu {
+                    ForEach(DockPanel.allCases) { panel in
+                        Button {
+                            dock.toggle(panel)
+                        } label: {
+                            Label(
+                                (dock.isVisible(panel) ? "隐藏" : "显示") + panel.title,
+                                systemImage: dock.isVisible(panel) ? "checkmark" : panel.systemImage
+                            )
+                        }
+                    }
+                    Divider()
+                    Button("重置布局") { dock.reset() }
+                    Button("恢复左侧面板") { dock.restore(.left) }
+                    Button("恢复右侧面板") { dock.restore(.right) }
+                } label: {
+                    Label("面板", systemImage: "rectangle.3.group")
+                }
+                .help("面板停靠与显隐")
+                Menu {
+                    ForEach(AppAppearance.allCases) { mode in
+                        Button {
+                            appearance.selection = mode
+                        } label: {
+                            Label(
+                                mode.title,
+                                systemImage: appearance.selection == mode ? "checkmark" : mode.systemImage
+                            )
+                        }
+                    }
+                } label: {
+                    Label("外观", systemImage: appearance.selection.systemImage)
+                }
+                .help("深浅色外观")
                 Button {
                     telemetry.showHUD.toggle()
                 } label: {
                     Label("HUD", systemImage: "gauge")
                 }
                 .help("显示/隐藏性能 HUD")
-            }
-            ToolbarItem(placement: .primaryAction) {
                 Button {
                     // T0053 接入打开面板
                 } label: {
@@ -105,6 +134,158 @@ public struct AppShellView: View {
                 .help("打开数据（T0053 实现）")
             }
         }
+    }
+
+    private func toggleLeftColumn() {
+        if dock.hasVisiblePanels(in: .left) {
+            dock.hide(.left)
+        } else {
+            dock.restore(.left)
+        }
+    }
+}
+
+/// 工作区：左侧停靠列 | 地图画布 | 右侧停靠列。
+struct DockWorkspaceView: View {
+    @ObservedObject var telemetry: CanvasTelemetry
+    @ObservedObject var dock: DockLayout
+
+    var body: some View {
+        HSplitView {
+            if dock.hasVisiblePanels(in: .left) {
+                DockColumnView(position: .left, dock: dock)
+                    .frame(minWidth: 200, idealWidth: 250, maxWidth: 360)
+            }
+            ZStack(alignment: .topTrailing) {
+                MapCanvasRepresentable(telemetry: telemetry)
+                HudOverlay(telemetry: telemetry)
+            }
+            .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+            if dock.hasVisiblePanels(in: .right) {
+                DockColumnView(position: .right, dock: dock)
+                    .frame(minWidth: 200, idealWidth: 260, maxWidth: 380)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// 停靠列：磨砂背景 + 接收拖拽停靠的面板堆叠。
+struct DockColumnView: View {
+    let position: DockPosition
+    @ObservedObject var dock: DockLayout
+    @State private var isTargeted = false
+
+    var body: some View {
+        let panels = dock.panels(in: position)
+        VStack(spacing: 0) {
+            ForEach(Array(panels.enumerated()), id: \.element.id) { index, panel in
+                DockPanelCard(panel: panel, position: position, dock: dock)
+                if index < panels.count - 1 { Divider() }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(
+            VisualEffectBackground(material: position == .left ? .sidebar : .underWindowBackground)
+                .ignoresSafeArea()
+        )
+        .overlay {
+            if isTargeted {
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(Color.accentColor, lineWidth: 2)
+                    .padding(4)
+                    .allowsHitTesting(false)
+            }
+        }
+        .dropDestination(for: String.self) { items, _ in
+            var changed = false
+            for item in items where dock.drop(identifier: item, to: position) {
+                changed = true
+            }
+            return changed
+        } isTargeted: { isTargeted = $0 }
+    }
+}
+
+/// 单个可停靠面板卡片：标题栏可拖拽到另一列停靠，菜单可切换停靠侧/关闭。
+struct DockPanelCard: View {
+    let panel: DockPanel
+    let position: DockPosition
+    @ObservedObject var dock: DockLayout
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: panel.systemImage)
+                    .foregroundStyle(.secondary)
+                Text(panel.title)
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Menu {
+                    ForEach([DockPosition.left, .right]) { target in
+                        Button {
+                            dock.move(panel, to: target)
+                        } label: {
+                            Label("停靠到\(target.title)", systemImage: target.systemImage)
+                        }
+                        .disabled(target == position)
+                    }
+                    Divider()
+                    Button {
+                        dock.toggle(panel)
+                    } label: {
+                        Label("关闭面板", systemImage: "xmark")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .foregroundStyle(.secondary)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("面板停靠选项")
+                Button {
+                    dock.toggle(panel)
+                } label: {
+                    Image(systemName: "xmark")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help("关闭面板")
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.bar)
+            .contentShape(Rectangle())
+            .draggable(panel.rawValue) {
+                Label(panel.title, systemImage: panel.systemImage)
+                    .padding(6)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
+            }
+            .help("拖拽面板标题到另一侧停靠")
+            Divider()
+            ScrollView {
+                VStack(spacing: 10) {
+                    Image(systemName: panel.systemImage)
+                        .font(.system(size: 32, weight: .regular))
+                        .foregroundStyle(.tertiary)
+                    Text(panel.title)
+                        .font(.title3.weight(.medium))
+                    Text(panel.placeholder)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(panel.title)面板")
     }
 }
 
