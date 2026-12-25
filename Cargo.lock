@@ -1031,6 +1031,8 @@ dependencies = [
  "hgis-core",
  "hgis-data",
  "hgis-geom",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

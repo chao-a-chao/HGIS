@@ -9,3 +9,7 @@ rust-version.workspace = true
 hgis-core.workspace = true
 hgis-geom.workspace = true
 hgis-data.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
