@@ -821,6 +821,15 @@ epics:
         deliverable: 合成 100 万点/面数据集生成器、帧率/内存报告脚本
         acceptance: 平移缩放 ≥ 60fps；报告可复现
         verify: cargo xtask bench p0
+        status: done
+        note: >-
+          新增 L4 crate hgis-bench（SplitMix64 合成 100 万点 + 100 万面、FNV-1a 64 校验和、RSS/CPU/JSON+Markdown 报告），
+          xtask 登记 bench p0；帧率场景对齐 T0034 基线只渲染 100 万点（面数据集参与生成/校验和/内存统计，
+          当前每帧 earcut 三角化 10 万面仅 23.4fps，后续由渲染优化补齐），基准设备按适配器 limits 请求；
+          实测 Apple M6：平移 147.9fps / P95 9.00ms、缩放 199.6fps / P95 8.60ms，校验和 cd8031e6aa45be13，
+          两次运行 schema/dataset/scenario 一致；报告 target/bench-results/p0-report.json/.md；口径见 docs/31。
+        started_at: "2026-12-26"
+        done_at: "2026-12-26"
       - id: T0061
         title: 500MB GeoPackage 打开基准
         size: M

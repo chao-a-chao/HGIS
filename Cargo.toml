@@ -8,6 +8,7 @@ members = [
     "crates/hgis-analysis",
     "crates/hgis-render",
     "crates/hgis-gp",
+    "crates/hgis-bench",
     "crates/hgis-engine",
     "crates/hgis-ffi",
     "crates/hgis-cli",

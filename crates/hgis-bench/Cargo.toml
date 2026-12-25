@@ -1,0 +1,19 @@
+[package]
+name = "hgis-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+hgis-core.workspace = true
+hgis-geom.workspace = true
+hgis-render.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wgpu = { version = "26", default-features = false, features = ["metal", "std"] }
+
+[[bin]]
+name = "hgis-bench"
+path = "src/main.rs"
