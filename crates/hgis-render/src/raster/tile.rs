@@ -9,12 +9,12 @@ use hgis_data::RasterTile;
 use super::stretch::ValueRange;
 use crate::scene::LayerId;
 
-/// 波段组合（T0035 占位）：决定瓦片归一化时取哪些波段、着色器如何上色。
+/// 波段组合（T0035/T1016）：决定瓦片归一化时取哪些波段、着色器如何上色。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BandCombination {
     /// 单波段：取从 0 起第 `band` 个波段，经拉伸 LUT 上色。
     Single(u16),
-    /// RGB 合成占位：三个波段分别写入 R/G/B，按值域归一化后直通输出（不做独立拉伸）。
+    /// RGB 真彩色/多波段合成：三个波段分别写入 R/G/B，按值域归一化后直通输出。
     Rgb {
         /// 红色通道波段下标。
         red: u16,
@@ -73,7 +73,27 @@ impl TileImage {
         range: ValueRange,
     ) -> Result<Self> {
         bands.validate(tile.bands)?;
-        let [red_band, green_band, blue_band] = bands.bands();
+        Self::from_raster_tile_ranges(tile, bands.bands(), [range; 3])
+    }
+
+    /// 多波段 RGB 归一化：R/G/B 波段可分别使用不同值域（真彩色/多波段合成），
+    /// 任一取用波段为 NoData 或非有限值时该像元透明。
+    pub fn from_raster_tile_ranges(
+        tile: &RasterTile,
+        bands: [u16; 3],
+        ranges: [ValueRange; 3],
+    ) -> Result<Self> {
+        if let Some(&band) = bands.iter().find(|&&band| band >= tile.bands) {
+            return Err(HgisError::InvalidInput(format!(
+                "波段组合 {bands:?} 超出源波段数 {}（波段 {band} 越界）",
+                tile.bands
+            )));
+        }
+        for range in &ranges {
+            ValueRange::new(range.min, range.max)?;
+        }
+        let [red_band, green_band, blue_band] = bands;
+        let [red_range, green_range, blue_range] = ranges;
         let (width, height) = (tile.width, tile.height);
         let mut rgba = vec![0u8; width as usize * height as usize * 4];
         if width == 0 || height == 0 {
@@ -96,9 +116,9 @@ impl TileImage {
                 if !red.is_finite() || !green.is_finite() || !blue.is_finite() {
                     continue;
                 }
-                rgba[base] = normalized_byte(range, red);
-                rgba[base + 1] = normalized_byte(range, green);
-                rgba[base + 2] = normalized_byte(range, blue);
+                rgba[base] = normalized_byte(red_range, red);
+                rgba[base + 1] = normalized_byte(green_range, green);
+                rgba[base + 2] = normalized_byte(blue_range, blue);
                 rgba[base + 3] = 255;
             }
         }

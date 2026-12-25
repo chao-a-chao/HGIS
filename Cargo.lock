@@ -1052,6 +1052,8 @@ dependencies = [
  "hgis-data",
  "hgis-geom",
  "hgis-map",
+ "serde",
+ "serde_json",
  "swash",
  "wgpu",
 ]
