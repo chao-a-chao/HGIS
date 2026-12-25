@@ -642,8 +642,9 @@ epics:
         deliverable: 脏标记、按需渲染、帧预算、后台预取、帧率/批次/显存 HUD
         acceptance: 空闲不耗电；手势期间稳定 60fps；HUD 数据与 Instruments 一致
         verify: 手工运行 HGIS + Instruments
-        status: review
+        status: done
         started_at: "2026-12-26"
+        done_at: "2026-12-26"
         note: >-
           hgis-render 新增 schedule 模块（dirty/budget/prefetch/hud/mod + tests.rs 8 测试）：DirtyFlags 位集 7 原因
           （相机/图层/数据/样式/尺寸/资源/显式）；RenderScheduler 按需/连续帧决策（空闲 Skip 不获取表面不提交 GPU）、
@@ -660,8 +661,8 @@ epics:
           CanvasTelemetry.hud/hudText/showHUD、HudOverlay 叠加层与工具栏 HUD 切换；docs/27 口径与 Instruments 验收步骤；
           测试：cargo test -p hgis-render schedule 8 passed、hgis-render 93 passed、hgis-ffi 14 passed、
           ./apps/HGIS/scripts/test.sh 31 passed（含 3 项新 Swift 测试）、clippy -D warnings 通过、cargo xtask ci 全绿；
-          遗留：手工验收（运行 HGIS + Instruments 核对空闲不耗电/手势 60fps/HUD 一致）待人工完成；降级动作待 LOD/栅格/文字
-          接入消费；HUD 栅格/LOD/文字统计待上层注入；预取队列未迁移 LOD/栅格；真实图层手势帧率待 T0052/E18 复核。
+          遗留：手工验收（运行 HGIS + Instruments 核对空闲不耗电/手势 60fps/HUD 一致）已人工验收通过；
+          降级动作待 LOD/栅格/文字接入消费；HUD 栅格/LOD/文字统计待上层注入；预取队列未迁移 LOD/栅格；真实图层手势帧率待 T0052/E18 复核。
 
   - id: E04
     phase: P0
@@ -754,8 +755,9 @@ epics:
         deliverable: 磨砂侧栏、工具栏、菜单栏、多窗口、全屏、深浅色
         acceptance: 侧栏/面板可拖拽停靠；外观符合 Apple HIG
         verify: xcodebuild test + 手工验收
-        status: review
-        note: 新增 DockSystem（左右可拖拽停靠/显隐/持久化/外观）、磨砂材质与窗口配置、菜单栏与多窗口；Swift 37 项测试通过，待人工验收拖拽与外观
+        status: done
+        done_at: "2026-12-26"
+        note: 新增 DockSystem（左右可拖拽停靠/显隐/持久化/外观）、磨砂材质与窗口配置、菜单栏与多窗口；Swift 37 项测试通过，已人工验收拖拽与外观
       - id: T0051
         title: 内容列表 TOC
         size: M
@@ -773,8 +775,9 @@ epics:
         deliverable: 平移/缩放/旋转、触控板手势、快捷键、坐标/比例尺/CRS/帧率状态栏
         acceptance: 手势跟手；ProMotion 下流畅；坐标显示随光标更新
         verify: 手工验收
-        status: review
-        note: 新增 MapInteraction（相机数学/手势/快捷键/状态栏格式化/控制器经 view.set 提交）、状态栏 CRS/坐标/比例尺/图形比例尺/旋转/帧率与视图菜单；view.set 改为不可撤销不污染撤销栈；Swift 45 项、hgis-engine 47 项、hgis-ffi 14 项测试通过；待人工验收手势跟手与 ProMotion
+        status: done
+        done_at: "2026-12-26"
+        note: 新增 MapInteraction（相机数学/手势/快捷键/状态栏格式化/控制器经 view.set 提交）、状态栏 CRS/坐标/比例尺/图形比例尺/旋转/帧率与视图菜单；view.set 改为不可撤销不污染撤销栈；Swift 45 项、hgis-engine 47 项、hgis-ffi 14 项测试通过；已人工验收手势跟手与 ProMotion
       - id: T0053
         title: 打开文件、拖放、最近打开与文件关联
         size: M
