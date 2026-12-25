@@ -7,8 +7,9 @@
 //! - 无参数：打印帮助（退出码 0）；
 //! - 未知参数：向 stderr 输出错误与用法，并以退出码 2 退出。
 //!
-//! 退出码：`0` 成功；`2` 用法错误（与多数 Unix 命令行工具约定一致）。
-//! 子命令（`info` / `version`）目前仅作占位并明确提示「尚未实现」，退出码 2；
+//! 退出码：`0` 成功；`1` 运行期错误（如工具调用失败）；`2` 用法错误。
+//! 已提供 `tools` / `tool` 子命令用于发现与调用 `hgis-gp` 注册表中的示例工具（T2020 验收）；
+//! 其余子命令（`info` / `version`）目前仅作占位并明确提示「尚未实现」，退出码 2；
 //! 等 T2080 正式实现后再接入 open/render/run/info/export/commands 等子命令。
 
 use std::ffi::OsString;
@@ -21,6 +22,9 @@ const PROGRAM: &str = "hgis-cli";
 
 /// 成功退出码。
 const EXIT_OK: u8 = 0;
+
+/// 运行期错误退出码（工具调用失败等）。
+const EXIT_RUNTIME: u8 = 1;
 
 /// 用法错误退出码（未知参数 / 未实现的子命令）。
 const EXIT_USAGE: u8 = 2;
@@ -62,13 +66,24 @@ fn help_text() -> String {
     let _ = writeln!(out, "  -h, --help       打印帮助信息");
     let _ = writeln!(out, "  -V, --version    打印版本信息");
     let _ = writeln!(out);
+    let _ = writeln!(out, "子命令:");
+    let _ = writeln!(out, "  tools [--json]     列出 ToolDef 注册表可发现的工具");
+    let _ = writeln!(
+        out,
+        "  tool <id> [json]   调用已注册工具并输出 JSON 结果（参数缺省 {{}}）"
+    );
+    let _ = writeln!(out);
     let _ = writeln!(out, "子命令（占位，尚未实现）:");
     for (name, about) in SUBCOMMANDS {
         let _ = writeln!(out, "  {name:<16} {about}");
     }
     let _ = writeln!(out);
     let _ = writeln!(out, "退出码:");
-    let _ = writeln!(out, "  0  成功（--help / --version / 无参数）");
+    let _ = writeln!(
+        out,
+        "  0  成功（--help / --version / 无参数 / tools / tool）"
+    );
+    let _ = writeln!(out, "  1  运行期错误（工具调用失败）");
     let _ = writeln!(out, "  2  用法错误（未知参数 / 未实现的子命令）");
     let _ = writeln!(out, "依赖层级: {layers:?}");
     out
@@ -97,6 +112,8 @@ fn run(args: &[OsString]) -> (String, String, u8) {
     match first.to_str() {
         Some("-h" | "--help") => (help_text(), String::new(), EXIT_OK),
         Some("-V" | "--version") => (format!("{}\n", version_line()), String::new(), EXIT_OK),
+        Some("tools") => run_tools(&args[1..]),
+        Some("tool") => run_tool(&args[1..]),
         Some(arg) => {
             // 已登记的占位子命令：明确提示尚未实现。
             if let Some((name, _)) = SUBCOMMANDS.iter().find(|(name, _)| *name == arg) {
@@ -115,6 +132,113 @@ fn run(args: &[OsString]) -> (String, String, u8) {
             let err = format!("错误: 未知参数 `{shown}`。\n\n{}", usage_hint());
             (String::new(), err, EXIT_USAGE)
         }
+    }
+}
+
+/// 将非 UTF-8 参数转为可展示文本。
+fn display_arg(arg: &OsString) -> String {
+    arg.to_string_lossy().into_owned()
+}
+
+/// 子命令 `tools [--json]`：列出注册表中的分类与工具。
+fn run_tools(args: &[OsString]) -> (String, String, u8) {
+    let mut json = false;
+    for arg in args {
+        match arg.to_str() {
+            Some("--json") => json = true,
+            _ => {
+                let err = format!(
+                    "错误: tools 子命令不支持参数 `{}`。\n\n{}",
+                    display_arg(arg),
+                    usage_hint()
+                );
+                return (String::new(), err, EXIT_USAGE);
+            }
+        }
+    }
+    let registry = match hgis_gp::ToolRegistry::with_builtins() {
+        Ok(registry) => registry,
+        Err(err) => {
+            return (
+                String::new(),
+                format!("错误: 初始化工具注册表失败：{err}\n"),
+                EXIT_RUNTIME,
+            );
+        }
+    };
+    if json {
+        match registry.catalog_json() {
+            Ok(text) => (format!("{text}\n"), String::new(), EXIT_OK),
+            Err(err) => (
+                String::new(),
+                format!("错误: 导出工具目录失败：{err}\n"),
+                EXIT_RUNTIME,
+            ),
+        }
+    } else {
+        let mut out = String::new();
+        for category in registry.categories() {
+            let _ = writeln!(
+                out,
+                "[{}] {} - {}",
+                category.id, category.title, category.description
+            );
+            for tool in registry.tools_in_category(&category.id) {
+                let params: Vec<&str> = tool.params.iter().map(|p| p.name.as_str()).collect();
+                let outputs: Vec<&str> = tool.outputs.iter().map(|o| o.name.as_str()).collect();
+                let _ = writeln!(
+                    out,
+                    "  {}  {}（参数: {}；输出: {}）",
+                    tool.id,
+                    tool.title,
+                    params.join(", "),
+                    outputs.join(", ")
+                );
+            }
+        }
+        (out, String::new(), EXIT_OK)
+    }
+}
+
+/// 子命令 `tool <id> [json]`：调用注册表中的工具并输出 JSON。
+fn run_tool(args: &[OsString]) -> (String, String, u8) {
+    if args.is_empty() || args.len() > 2 {
+        let err = format!("错误: tool 需要 <id> [参数 JSON]。\n\n{}", usage_hint());
+        return (String::new(), err, EXIT_USAGE);
+    }
+    let id_text = display_arg(&args[0]);
+    let id = match hgis_gp::ToolId::new(id_text) {
+        Ok(id) => id,
+        Err(err) => {
+            let err = format!("错误: {err}\n\n{}", usage_hint());
+            return (String::new(), err, EXIT_USAGE);
+        }
+    };
+    let params = args
+        .get(1)
+        .map(display_arg)
+        .unwrap_or_else(|| "{}".to_string());
+    let registry = match hgis_gp::ToolRegistry::with_builtins() {
+        Ok(registry) => registry,
+        Err(err) => {
+            return (
+                String::new(),
+                format!("错误: 初始化工具注册表失败：{err}\n"),
+                EXIT_RUNTIME,
+            );
+        }
+    };
+    match registry.call_json(&id, &params) {
+        Ok(outputs) => (
+            format!("{}\n", outputs.to_json_pretty()),
+            String::new(),
+            EXIT_OK,
+        ),
+        Err(err) => (
+            String::new(),
+            format!("错误: 调用工具 {id} 失败：{err}\n"),
+            EXIT_RUNTIME,
+        ),
     }
 }
 
@@ -198,5 +322,57 @@ mod tests {
         let (_, err, code) = run(&os_args(&["--nope", "--help"]));
         assert_eq!(code, EXIT_USAGE);
         assert!(err.contains("未知参数"));
+    }
+
+    #[test]
+    fn cli_tools_lists_discoverable_sample_tools() {
+        let (out, err, code) = run(&os_args(&["tools"]));
+        assert_eq!(code, EXIT_OK, "stderr: {err}");
+        assert!(err.is_empty());
+        assert!(out.contains("[sample]"), "应列出示例分类: {out}");
+        assert!(out.contains("sample.add"), "应列出示例工具: {out}");
+        assert!(out.contains("sample.greet"), "应列出示例工具: {out}");
+
+        let (json_out, err, code) = run(&os_args(&["tools", "--json"]));
+        assert_eq!(code, EXIT_OK, "stderr: {err}");
+        assert!(err.is_empty());
+        assert!(json_out.contains("\"sample.add\""), "JSON 应包含工具 ID");
+        assert!(json_out.contains("\"categories\""));
+
+        let (out, err, code) = run(&os_args(&["tools", "--bogus"]));
+        assert_eq!(code, EXIT_USAGE);
+        assert!(out.is_empty());
+        assert!(err.contains("不支持"), "{err}");
+    }
+
+    #[test]
+    fn cli_tool_invokes_sample_tool_and_reports_errors() {
+        let (out, err, code) = run(&os_args(&[
+            "tool",
+            "sample.add",
+            r#"{"a": 2, "b": 3, "scale": 2}"#,
+        ]));
+        assert_eq!(code, EXIT_OK, "stderr: {err}");
+        assert!(err.is_empty());
+        assert!(out.contains("10.0"), "应输出计算结果: {out}");
+
+        let (out, err, code) = run(&os_args(&["tool", "sample.add"]));
+        assert_eq!(code, EXIT_RUNTIME, "缺少必填参数应失败");
+        assert!(out.is_empty());
+        assert!(err.contains("params.a"), "{err}");
+
+        let (out, err, code) = run(&os_args(&["tool", "sample.nope", "{}"]));
+        assert_eq!(code, EXIT_RUNTIME);
+        assert!(out.is_empty());
+        assert!(err.contains("未知工具"), "{err}");
+
+        let (out, err, code) = run(&os_args(&["tool"]));
+        assert_eq!(code, EXIT_USAGE);
+        assert!(out.is_empty());
+        assert!(err.contains("<id>"), "{err}");
+
+        let (_, err, code) = run(&os_args(&["tool", "Bad Id"]));
+        assert_eq!(code, EXIT_USAGE);
+        assert!(err.contains("非法工具 ID"), "{err}");
     }
 }

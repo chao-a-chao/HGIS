@@ -11,3 +11,5 @@ hgis-geom.workspace = true
 hgis-data.workspace = true
 hgis-map.workspace = true
 hgis-analysis.workspace = true
+serde.workspace = true
+serde_json.workspace = true
