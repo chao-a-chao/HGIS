@@ -78,6 +78,29 @@ fn default_engine_state_and_commands() {
         .expect("layer.add");
     assert_eq!(add.title, "添加图层");
     assert_eq!(add.category, "layer");
+    assert_eq!(add.params.len(), 4, "layer.add 参数字段");
+    let name = add.params.iter().find(|field| field.name == "name").expect("name");
+    assert_eq!(name.kind, "string");
+    assert!(name.required);
+    assert_eq!(name.default_json, None);
+    let visible = add
+        .params
+        .iter()
+        .find(|field| field.name == "visible")
+        .expect("visible");
+    assert_eq!(visible.kind, "boolean");
+    assert!(!visible.required);
+    assert_eq!(visible.default_json.as_deref(), Some("true"));
+    let select = commands
+        .iter()
+        .find(|info| info.id == "layer.select_features")
+        .expect("layer.select_features");
+    let ids = select
+        .params
+        .iter()
+        .find(|field| field.name == "feature_ids")
+        .expect("feature_ids");
+    assert_eq!(ids.kind, "array:integer");
     assert_eq!(engine.listener_count(), 0);
 }
 

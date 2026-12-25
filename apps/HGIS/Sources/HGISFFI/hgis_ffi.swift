@@ -2360,6 +2360,10 @@ public struct CommandInfoDto: Equatable, Hashable {
      * 是否可撤销。
      */
     public var undoable: Bool
+    /**
+     * 参数 schema 字段列表（顺序即表单顺序）。
+     */
+    public var params: [ParamFieldDto]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -2384,7 +2388,10 @@ public struct CommandInfoDto: Equatable, Hashable {
          */requiresConfirmation: Bool, 
         /**
          * 是否可撤销。
-         */undoable: Bool) {
+         */undoable: Bool, 
+        /**
+         * 参数 schema 字段列表（顺序即表单顺序）。
+         */params: [ParamFieldDto]) {
         self.id = id
         self.title = title
         self.description = description
@@ -2392,6 +2399,7 @@ public struct CommandInfoDto: Equatable, Hashable {
         self.icon = icon
         self.requiresConfirmation = requiresConfirmation
         self.undoable = undoable
+        self.params = params
     }
 
     
@@ -2416,7 +2424,8 @@ public struct FfiConverterTypeCommandInfoDto: FfiConverterRustBuffer {
                 category: FfiConverterString.read(from: &buf), 
                 icon: FfiConverterOptionString.read(from: &buf), 
                 requiresConfirmation: FfiConverterBool.read(from: &buf), 
-                undoable: FfiConverterBool.read(from: &buf)
+                undoable: FfiConverterBool.read(from: &buf), 
+                params: FfiConverterSequenceTypeParamFieldDto.read(from: &buf)
         )
     }
 
@@ -2428,6 +2437,7 @@ public struct FfiConverterTypeCommandInfoDto: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.icon, into: &buf)
         FfiConverterBool.write(value.requiresConfirmation, into: &buf)
         FfiConverterBool.write(value.undoable, into: &buf)
+        FfiConverterSequenceTypeParamFieldDto.write(value.params, into: &buf)
     }
 }
 
@@ -2899,6 +2909,115 @@ public func FfiConverterTypeLayerSelectionDto_lift(_ buf: RustBuffer) throws -> 
 #endif
 @Sendable public func FfiConverterTypeLayerSelectionDto_lower(_ value: LayerSelectionDto) -> RustBuffer {
     return FfiConverterTypeLayerSelectionDto.lower(value)
+}
+
+
+/**
+ * 命令参数字段（[`hgis_engine::command::ParamField`] 的简化镜像，供 Swift 命令面板生成表单）。
+ */
+public struct ParamFieldDto: Equatable, Hashable {
+    /**
+     * 字段名。
+     */
+    public var name: String
+    /**
+     * 类型标签：`string` / `integer` / `number` / `boolean` / `enum` / `array:<元素类型>`。
+     */
+    public var kind: String
+    /**
+     * 是否必填。
+     */
+    public var required: Bool
+    /**
+     * 缺省值的 JSON 文本（无缺省为 `None`）。
+     */
+    public var defaultJson: String?
+    /**
+     * 字段说明（可空）。
+     */
+    public var description: String
+    /**
+     * 枚举允许值（非枚举为空）。
+     */
+    public var enumValues: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 字段名。
+         */name: String, 
+        /**
+         * 类型标签：`string` / `integer` / `number` / `boolean` / `enum` / `array:<元素类型>`。
+         */kind: String, 
+        /**
+         * 是否必填。
+         */required: Bool, 
+        /**
+         * 缺省值的 JSON 文本（无缺省为 `None`）。
+         */defaultJson: String?, 
+        /**
+         * 字段说明（可空）。
+         */description: String, 
+        /**
+         * 枚举允许值（非枚举为空）。
+         */enumValues: [String]) {
+        self.name = name
+        self.kind = kind
+        self.required = required
+        self.defaultJson = defaultJson
+        self.description = description
+        self.enumValues = enumValues
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ParamFieldDto: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeParamFieldDto: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ParamFieldDto {
+        return
+            try ParamFieldDto(
+                name: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf), 
+                required: FfiConverterBool.read(from: &buf), 
+                defaultJson: FfiConverterOptionString.read(from: &buf), 
+                description: FfiConverterString.read(from: &buf), 
+                enumValues: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ParamFieldDto, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterBool.write(value.required, into: &buf)
+        FfiConverterOptionString.write(value.defaultJson, into: &buf)
+        FfiConverterString.write(value.description, into: &buf)
+        FfiConverterSequenceString.write(value.enumValues, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeParamFieldDto_lift(_ buf: RustBuffer) throws -> ParamFieldDto {
+    return try FfiConverterTypeParamFieldDto.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeParamFieldDto_lower(_ value: ParamFieldDto) -> RustBuffer {
+    return FfiConverterTypeParamFieldDto.lower(value)
 }
 
 
@@ -3755,6 +3874,31 @@ fileprivate struct FfiConverterSequenceUInt64: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
+    typealias SwiftType = [String]
+
+    public static func write(_ value: [String], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterString.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [String]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterString.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeCommandInfoDto: FfiConverterRustBuffer {
     typealias SwiftType = [CommandInfoDto]
 
@@ -3822,6 +3966,31 @@ fileprivate struct FfiConverterSequenceTypeLayerSelectionDto: FfiConverterRustBu
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeLayerSelectionDto.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeParamFieldDto: FfiConverterRustBuffer {
+    typealias SwiftType = [ParamFieldDto]
+
+    public static func write(_ value: [ParamFieldDto], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeParamFieldDto.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ParamFieldDto] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ParamFieldDto]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeParamFieldDto.read(from: &buf))
         }
         return seq
     }

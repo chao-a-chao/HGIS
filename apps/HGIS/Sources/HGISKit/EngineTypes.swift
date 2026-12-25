@@ -200,6 +200,56 @@ public struct EngineHistory: Equatable, Sendable {
     }
 }
 
+/// 命令参数字段（命令面板/表单用）。
+public struct EngineParamField: Equatable, Hashable, Sendable {
+    /// 字段名。
+    public let name: String
+    /// 类型标签：`string` / `integer` / `number` / `boolean` / `enum` / `array:<元素类型>`。
+    public let kind: String
+    /// 是否必填。
+    public let required: Bool
+    /// 缺省值 JSON 文本（`nil` 表示无缺省）。
+    public let defaultJSON: String?
+    /// 字段说明（可空）。
+    public let description: String
+    /// 枚举允许值（非枚举为空）。
+    public let enumValues: [String]
+
+    public init(_ dto: ParamFieldDto) {
+        self.name = dto.name
+        self.kind = dto.kind
+        self.required = dto.required
+        self.defaultJSON = dto.defaultJson
+        self.description = dto.description
+        self.enumValues = dto.enumValues
+    }
+
+    public init(
+        name: String,
+        kind: String,
+        required: Bool = true,
+        defaultJSON: String? = nil,
+        description: String = "",
+        enumValues: [String] = []
+    ) {
+        self.name = name
+        self.kind = kind
+        self.required = required
+        self.defaultJSON = defaultJSON
+        self.description = description
+        self.enumValues = enumValues
+    }
+
+    /// 数组元素类型标签（非数组返回 `nil`）。
+    public var arrayElementKind: String? {
+        guard kind.hasPrefix("array:") else { return nil }
+        return String(kind.dropFirst("array:".count))
+    }
+
+    /// 缺省值是否提供。
+    public var hasDefault: Bool { defaultJSON != nil }
+}
+
 /// 命令元数据（菜单/命令面板/确认提示用）。
 public struct EngineCommandInfo: Identifiable, Equatable, Hashable, Sendable {
     public let id: String
@@ -209,6 +259,8 @@ public struct EngineCommandInfo: Identifiable, Equatable, Hashable, Sendable {
     public let icon: String?
     public let requiresConfirmation: Bool
     public let undoable: Bool
+    /// 参数 schema 字段列表（顺序即表单顺序）。
+    public let params: [EngineParamField]
 
     public init(_ dto: CommandInfoDto) {
         self.id = dto.id
@@ -218,6 +270,32 @@ public struct EngineCommandInfo: Identifiable, Equatable, Hashable, Sendable {
         self.icon = dto.icon
         self.requiresConfirmation = dto.requiresConfirmation
         self.undoable = dto.undoable
+        self.params = dto.params.map(EngineParamField.init)
+    }
+
+    public init(
+        id: String,
+        title: String,
+        description: String = "",
+        category: String,
+        icon: String? = nil,
+        requiresConfirmation: Bool = false,
+        undoable: Bool = false,
+        params: [EngineParamField] = []
+    ) {
+        self.id = id
+        self.title = title
+        self.description = description
+        self.category = category
+        self.icon = icon
+        self.requiresConfirmation = requiresConfirmation
+        self.undoable = undoable
+        self.params = params
+    }
+
+    /// 必填参数。
+    public var requiredParams: [EngineParamField] {
+        params.filter(\.required)
     }
 }
 

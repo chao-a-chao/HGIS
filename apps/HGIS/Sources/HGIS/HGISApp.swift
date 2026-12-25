@@ -43,6 +43,7 @@ struct HGISCommands: Commands {
     @FocusedValue(\.dockLayout) private var dock
     @FocusedValue(\.mapInteraction) private var mapInteraction
     @FocusedValue(\.fileOpen) private var fileOpen
+    @FocusedValue(\.commandPalette) private var commandPalette
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
@@ -112,6 +113,14 @@ struct HGISCommands: Commands {
                 dock?.reset()
             }
             .disabled(dock == nil)
+        }
+
+        CommandMenu("命令") {
+            Button("打开命令面板…") {
+                commandPalette?.show()
+            }
+            .keyboardShortcut("k", modifiers: .command)
+            .disabled(commandPalette == nil)
         }
 
         CommandMenu("面板") {

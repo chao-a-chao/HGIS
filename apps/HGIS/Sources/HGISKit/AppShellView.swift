@@ -57,15 +57,27 @@ public struct AppShellView: View {
     @State private var store: EngineStore?
     @State private var mapInteraction: MapInteractionController
     @State private var fileOpen: FileOpenController
+    @State private var commandPalette: CommandPaletteController
 
     @MainActor
     public init(appearance: AppearanceStore? = nil) {
-        _dock = StateObject(wrappedValue: DockLayout())
-        _appearance = StateObject(wrappedValue: appearance ?? AppearanceStore())
+        let dockLayout = DockLayout()
+        let appearanceStore = appearance ?? AppearanceStore()
+        _dock = StateObject(wrappedValue: dockLayout)
+        _appearance = StateObject(wrappedValue: appearanceStore)
         let store = try? EngineStore()
         _store = State(initialValue: store)
-        _mapInteraction = State(initialValue: MapInteractionController(store: store))
-        _fileOpen = State(initialValue: FileOpenController(store: store))
+        let interaction = MapInteractionController(store: store)
+        _mapInteraction = State(initialValue: interaction)
+        let fileOpenController = FileOpenController(store: store)
+        _fileOpen = State(initialValue: fileOpenController)
+        _commandPalette = State(initialValue: CommandPaletteController(
+            store: store,
+            dock: dockLayout,
+            mapInteraction: interaction,
+            fileOpen: fileOpenController,
+            appearance: appearanceStore
+        ))
     }
 
     public var body: some View {
@@ -87,6 +99,10 @@ public struct AppShellView: View {
                 fileOpen.open(urls: urls)
                 return true
             }
+            if commandPalette.isPresented {
+                CommandPaletteOverlay(controller: commandPalette)
+                    .zIndex(10)
+            }
         }
         .background(WindowConfigurator())
         .preferredColorScheme(appearance.selection.colorScheme)
@@ -94,6 +110,7 @@ public struct AppShellView: View {
         .focusedSceneValue(\.dockLayout, dock)
         .focusedSceneValue(\.mapInteraction, mapInteraction)
         .focusedSceneValue(\.fileOpen, fileOpen)
+        .focusedSceneValue(\.commandPalette, commandPalette)
         .onAppear {
             FileOpenRouter.shared.register { urls in
                 fileOpen.open(urls: urls)
@@ -162,6 +179,12 @@ public struct AppShellView: View {
                     Label("HUD", systemImage: "gauge")
                 }
                 .help("显示/隐藏性能 HUD")
+                Button {
+                    commandPalette.toggle()
+                } label: {
+                    Label("命令面板", systemImage: "command")
+                }
+                .help("命令面板（⌘K）")
                 Button {
                     fileOpen.openPanel()
                 } label: {

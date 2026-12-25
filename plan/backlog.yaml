@@ -798,6 +798,15 @@ epics:
         deliverable: Cmd+K 唤起、命令搜索、最近使用、快捷键展示
         acceptance: 能搜索并执行已注册命令；无结果有提示
         verify: 手工验收
+        status: review
+        started_at: "2026-12-26"
+        note: >-
+          FFI CommandInfoDto 增加参数元数据（ParamFieldDto：类型/必填/默认值/枚举/说明），Swift 生成绑定并新增 EngineParamField；
+          CommandPalette.swift 提供目录合并（7 个引擎命令 + 17 个应用动作 + 打开数据入口）、分词模糊搜索与最近使用优先排序、
+          类型化参数表单构建/校验、确认与经引擎命令总线的执行；CommandPaletteView 实现 ⌘K 浮层、键盘导航、快捷键展示、无结果提示与参数表单；
+          已接入 HGISApp「命令」菜单 ⌘K、工具栏按钮与 AppShellView 聚焦值；
+          cargo test -p hgis-engine 54 项、hgis-ffi 15 项、Swift 59 项（新增命令面板 8 项）通过，debug 与打包构建通过；
+          遗留：人工界面验收待做（本机无屏幕截图权限）
 
   - id: E06
     phase: P0

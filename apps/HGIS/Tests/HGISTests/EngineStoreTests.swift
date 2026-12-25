@@ -22,7 +22,15 @@ struct EngineStoreTests {
 
         let remove = store.commandInfo("layer.remove")
         #expect(remove?.requiresConfirmation == true)
-        #expect(store.commandInfo("layer.add")?.title == "添加图层")
+        let add = store.commandInfo("layer.add")
+        #expect(add?.title == "添加图层")
+        #expect(add?.params.count == 4)
+        #expect(add?.params.first?.name == "name")
+        #expect(add?.params.first?.kind == "string")
+        #expect(add?.params.first?.required == true)
+        #expect(add?.params.first(where: { $0.name == "visible" })?.defaultJSON == "true")
+        let featureIDs = store.commandInfo("layer.select_features")?.params.first(where: { $0.name == "feature_ids" })
+        #expect(featureIDs?.kind == "array:integer")
         #expect(store.commandInfo("no.such") == nil)
     }
 

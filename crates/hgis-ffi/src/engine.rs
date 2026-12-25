@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use hgis_engine::command::{CommandBus, CommandId, CommandMetadata, ExecuteOptions};
+use hgis_engine::command::{CommandBus, CommandId, CommandMetadata, ExecuteOptions, ParamKind};
 use hgis_engine::session::{EngineEvent, LayerEntry, Project, Selection, Session, ViewState};
 use hgis_engine::undo::{HistoryOutcome, UndoStack};
 use serde_json::Value;
@@ -238,6 +238,35 @@ fn event_to_dto(event: &EngineEvent) -> EngineEventDto {
     }
 }
 
+/// 命令参数字段（[`hgis_engine::command::ParamField`] 的简化镜像，供 Swift 命令面板生成表单）。
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ParamFieldDto {
+    /// 字段名。
+    pub name: String,
+    /// 类型标签：`string` / `integer` / `number` / `boolean` / `enum` / `array:<元素类型>`。
+    pub kind: String,
+    /// 是否必填。
+    pub required: bool,
+    /// 缺省值的 JSON 文本（无缺省为 `None`）。
+    pub default_json: Option<String>,
+    /// 字段说明（可空）。
+    pub description: String,
+    /// 枚举允许值（非枚举为空）。
+    pub enum_values: Vec<String>,
+}
+
+/// 把参数类型转为稳定标签（数组嵌套时写为 `array:integer` 等）。
+fn param_kind_label(kind: &ParamKind) -> String {
+    match kind {
+        ParamKind::String { .. } => "string".to_string(),
+        ParamKind::Integer { .. } => "integer".to_string(),
+        ParamKind::Number { .. } => "number".to_string(),
+        ParamKind::Boolean => "boolean".to_string(),
+        ParamKind::Enum { .. } => "enum".to_string(),
+        ParamKind::Array { items } => format!("array:{}", param_kind_label(items)),
+    }
+}
+
 /// 命令元数据（[`CommandMetadata`] 的镜像，供 Swift 生成菜单/命令面板与确认提示）。
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct CommandInfoDto {
@@ -255,6 +284,8 @@ pub struct CommandInfoDto {
     pub requires_confirmation: bool,
     /// 是否可撤销。
     pub undoable: bool,
+    /// 参数 schema 字段列表（顺序即表单顺序）。
+    pub params: Vec<ParamFieldDto>,
 }
 
 impl From<&CommandMetadata> for CommandInfoDto {
@@ -267,6 +298,22 @@ impl From<&CommandMetadata> for CommandInfoDto {
             icon: value.icon.clone(),
             requires_confirmation: value.requires_confirmation,
             undoable: value.undoable,
+            params: value
+                .params
+                .fields
+                .iter()
+                .map(|field| ParamFieldDto {
+                    name: field.name.clone(),
+                    kind: param_kind_label(&field.kind),
+                    required: field.required,
+                    default_json: field.default.as_ref().map(Value::to_string),
+                    description: field.description.clone(),
+                    enum_values: match &field.kind {
+                        ParamKind::Enum { values } => values.clone(),
+                        _ => Vec::new(),
+                    },
+                })
+                .collect(),
         }
     }
 }
