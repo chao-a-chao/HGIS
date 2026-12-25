@@ -265,6 +265,16 @@ fn metadata_serialization_and_builtin_registry() {
     assert!(add.params.fields[0].required);
     assert_eq!(add.params.fields[3].default, Some(Value::Bool(true)));
 
+    let view_set = registry
+        .get(&id(builtin_ids::VIEW_SET))
+        .expect("view")
+        .metadata()
+        .clone();
+    assert!(
+        !view_set.undoable,
+        "高频相机交互不进入撤销栈"
+    );
+
     let metadata = registry.metadata();
     let text = serde_json::to_string(&metadata).expect("序列化");
     assert!(text.contains("\"requires_confirmation\":true"));
@@ -1071,6 +1081,65 @@ fn dropped_async_handle_requests_cancel() {
     }
     assert!(cancelled.load(Ordering::SeqCst), "丢弃句柄应请求取消");
     assert!(session.layers().is_empty());
+}
+
+#[test]
+fn non_undoable_view_set_does_not_touch_history() {
+    let bus = bus();
+    let mut session = test_session();
+    let mut history = UndoStack::new();
+    bus.execute_in_transaction(
+        &mut session,
+        &mut history,
+        &id(builtin_ids::LAYER_ADD),
+        json!({"name": "道路"}),
+        &ExecuteOptions::new(),
+    )
+    .expect("添加图层");
+    assert_eq!(history.undo_depth(), 1);
+
+    // 连续平移/缩放/旋转：视图更新但不新增历史，也不淘汰已有可撤销记录
+    for step in 0..10 {
+        bus.execute_in_transaction(
+            &mut session,
+            &mut history,
+            &id(builtin_ids::VIEW_SET),
+            json!({
+                "center_x": step as f64,
+                "center_y": -step as f64,
+                "scale": 1.0 + step as f64 * 0.1,
+                "rotation": 0.05 * step as f64,
+                "viewport_width": 800.0,
+                "viewport_height": 600.0,
+            }),
+            &ExecuteOptions::new(),
+        )
+        .expect("设置视图");
+    }
+    assert_eq!(history.undo_depth(), 1, "view.set 不产生撤销记录");
+    assert!((session.view().scale - 1.9).abs() < 1e-9);
+    assert!((session.view().rotation - 0.45).abs() < 1e-9);
+
+    // 非法 view.set 仍回滚、不改状态、不留历史
+    let before = session.clone();
+    let err = bus
+        .execute_in_transaction(
+            &mut session,
+            &mut history,
+            &id(builtin_ids::VIEW_SET),
+            json!({"scale": -1.0}),
+            &ExecuteOptions::new(),
+        )
+        .expect_err("非法缩放");
+    assert!(err.to_string().contains("缩放"), "{err}");
+    assert_eq!(session, before);
+    assert_eq!(history.undo_depth(), 1);
+
+    // 撤销仍回退到添加图层之前
+    let outcome = bus.undo(&mut session, &mut history).expect("撤销").expect("有记录");
+    assert_eq!(outcome.label, "添加图层");
+    assert!(session.layers().is_empty());
+    assert_eq!(history.undo_depth(), 0);
 }
 
 #[test]

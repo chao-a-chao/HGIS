@@ -72,6 +72,14 @@ public final class CanvasTelemetry: ObservableObject {
 public final class MapCanvasView: NSView {
     /// 遥测对象（由外层 SwiftUI 注入，缺省自建）。
     public var telemetry = CanvasTelemetry()
+    /// 地图交互控制器（手势/快捷键/光标坐标；由外层注入）。
+    public var interaction: MapInteractionController? {
+        didSet {
+            guard interaction !== oldValue else { return }
+            syncInteractionViewport()
+            interaction?.attach(store: interaction?.store)
+        }
+    }
 
     /// 清屏颜色（RGBA，0...1）。
     public var clearColor: (r: Double, g: Double, b: Double, a: Double) = (0.075, 0.11, 0.16, 1.0) {
@@ -94,6 +102,9 @@ public final class MapCanvasView: NSView {
     private var idleTimer: Timer?
     private var statsCounter = 0
     private var idleSkipCount = 0
+    private var trackingArea: NSTrackingArea?
+    private var lastDragViewPoint: MapPoint?
+    private var dragMoved = false
     private let idleSkipThreshold = 3
     private let idlePollInterval: TimeInterval = 0.25
 
@@ -153,8 +164,11 @@ public final class MapCanvasView: NSView {
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window != nil {
+            window?.acceptsMouseMovedEvents = true
+            updateTrackingAreas()
             createRendererIfNeeded()
             startDisplayLink()
+            syncInteractionViewport()
         } else {
             stopDisplayLink()
             stopIdleTimer()
@@ -234,8 +248,18 @@ public final class MapCanvasView: NSView {
         }
     }
 
+    private func syncInteractionViewport() {
+        guard let interaction, window != nil, hasValidSize else { return }
+        interaction.updateViewport(
+            widthPoints: Double(bounds.width),
+            heightPoints: Double(bounds.height),
+            scaleFactor: Double(backingScaleFactor)
+        )
+    }
+
     private func syncSurfaceSize() {
         guard window != nil else { return }
+        syncInteractionViewport()
         let scale = backingScaleFactor
         if metalLayer?.contentsScale != scale {
             configureLayer(scale: scale)
@@ -266,6 +290,9 @@ public final class MapCanvasView: NSView {
     private func startDisplayLink() {
         guard frameLink == nil, window != nil, !isHidden else { return }
         let link = displayLink(target: self, selector: #selector(handleDisplayLink(_:)))
+        // ProMotion：按屏幕最大刷新率（最高 120Hz）请求帧；60Hz 屏幕仍按 60Hz。
+        let maxFPS = Float(max(window?.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 120, 60))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: maxFPS, preferred: maxFPS)
         link.add(to: .main, forMode: .common)
         frameLink = link
     }
@@ -420,6 +447,200 @@ public final class MapCanvasView: NSView {
         telemetry.update(hud: hud)
     }
 
+    // MARK: - 地图交互（T0052）
+
+    public override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let trackingArea {
+            removeTrackingArea(trackingArea)
+        }
+        let options: NSTrackingArea.Options = [
+            .mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect,
+        ]
+        let area = NSTrackingArea(rect: .zero, options: options, owner: self, userInfo: nil)
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    /// 事件位置 → 视图点（左上原点、Y 向下、点单位）。
+    private func viewPoint(from event: NSEvent) -> MapPoint {
+        let local = convert(event.locationInWindow, from: nil)
+        return MapPoint(x: Double(local.x), y: Double(bounds.height - local.y))
+    }
+
+    private func updateCursor(with event: NSEvent) {
+        interaction?.cursorMoved(toViewPoint: viewPoint(from: event))
+    }
+
+    public override func mouseMoved(with event: NSEvent) {
+        updateCursor(with: event)
+    }
+
+    public override func mouseEntered(with event: NSEvent) {
+        updateCursor(with: event)
+    }
+
+    public override func mouseExited(with event: NSEvent) {
+        interaction?.cursorExited()
+    }
+
+    /// 鼠标左键拖拽平移；同时更新光标坐标。
+    public override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        lastDragViewPoint = viewPoint(from: event)
+        dragMoved = false
+        updateCursor(with: event)
+    }
+
+    public override func mouseDragged(with event: NSEvent) {
+        let current = viewPoint(from: event)
+        if let last = lastDragViewPoint {
+            let dx = current.x - last.x
+            let dy = current.y - last.y
+            if dx != 0 || dy != 0 {
+                if !dragMoved {
+                    dragMoved = true
+                    interaction?.setInteracting(true)
+                }
+                interaction?.pan(byViewDeltaX: dx, dy: dy)
+            }
+        }
+        lastDragViewPoint = current
+        updateCursor(with: event)
+    }
+
+    public override func mouseUp(with event: NSEvent) {
+        if dragMoved {
+            interaction?.setInteracting(false)
+        }
+        lastDragViewPoint = nil
+        dragMoved = false
+        updateCursor(with: event)
+    }
+
+    /// 触控板双指滚动平移；鼠标滚轮 / Command·Option + 滚动以光标为锚点缩放。
+    public override func scrollWheel(with event: NSEvent) {
+        guard let interaction else {
+            super.scrollWheel(with: event)
+            return
+        }
+        let point = viewPoint(from: event)
+        interaction.cursorMoved(toViewPoint: point)
+        let dx = Double(event.scrollingDeltaX)
+        let dy = Double(event.scrollingDeltaY)
+        let zoomModifier = event.modifierFlags.contains(.command) || event.modifierFlags.contains(.option)
+        if event.hasPreciseScrollingDeltas, !zoomModifier {
+            if dx != 0 || dy != 0 {
+                interaction.setInteracting(true)
+                interaction.pan(byViewDeltaX: dx, dy: dy)
+                interaction.setInteracting(false)
+            }
+        } else {
+            let unit = (event.hasPreciseScrollingDeltas ? dy * 0.01 : dy * 0.1)
+            if unit != 0 {
+                let clamped = min(max(unit, -1.5), 1.5)
+                interaction.zoom(by: exp(clamped), anchorViewPoint: point)
+            }
+        }
+        interaction.cursorMoved(toViewPoint: point)
+    }
+
+    /// 触控板捏合缩放（锚点为光标）。
+    public override func magnify(with event: NSEvent) {
+        guard let interaction else {
+            super.magnify(with: event)
+            return
+        }
+        let point = viewPoint(from: event)
+        if event.phase == .began {
+            interaction.setInteracting(true)
+        }
+        let factor = max(0.01, 1 + Double(event.magnification))
+        interaction.zoom(by: factor, anchorViewPoint: point)
+        if event.phase == .ended || event.phase == .cancelled {
+            interaction.setInteracting(false)
+        }
+        interaction.cursorMoved(toViewPoint: point)
+    }
+
+    /// 触控板两指旋转（NSEvent.rotation 逆时针为正，相机顺时针为正）。
+    public override func rotate(with event: NSEvent) {
+        guard let interaction else {
+            super.rotate(with: event)
+            return
+        }
+        let point = viewPoint(from: event)
+        if event.phase == .began {
+            interaction.setInteracting(true)
+        }
+        let clockwise = -Double(event.rotation) * .pi / 180
+        interaction.rotate(byClockwiseRadians: clockwise, anchorViewPoint: point)
+        if event.phase == .ended || event.phase == .cancelled {
+            interaction.setInteracting(false)
+        }
+        interaction.cursorMoved(toViewPoint: point)
+    }
+
+    /// 智能缩放：双指双击放大 2 倍，Option 双击缩小一半（锚点为光标）。
+    public override func smartMagnify(with event: NSEvent) {
+        guard let interaction else {
+            super.smartMagnify(with: event)
+            return
+        }
+        let point = viewPoint(from: event)
+        let factor = event.modifierFlags.contains(.option) ? 0.5 : 2.0
+        interaction.zoom(by: factor, anchorViewPoint: point)
+        interaction.cursorMoved(toViewPoint: point)
+    }
+
+    /// 键盘快捷键：+/- 缩放、方向键平移、0 重置视图、R 重置旋转。
+    public override func keyDown(with event: NSEvent) {
+        guard let interaction else {
+            super.keyDown(with: event)
+            return
+        }
+        if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.control) {
+            super.keyDown(with: event)
+            return
+        }
+        let chars = event.charactersIgnoringModifiers ?? ""
+        switch chars {
+        case "+", "=":
+            interaction.zoom(by: 1.25)
+            return
+        case "-", "_":
+            interaction.zoom(by: 0.8)
+            return
+        case "0":
+            interaction.resetView()
+            return
+        case "r", "R":
+            interaction.resetRotation()
+            return
+        default:
+            break
+        }
+        if let scalar = chars.unicodeScalars.first {
+            switch scalar.value {
+            case UInt32(NSUpArrowFunctionKey):
+                interaction.pan(byViewDeltaX: 0, dy: 48)
+                return
+            case UInt32(NSDownArrowFunctionKey):
+                interaction.pan(byViewDeltaX: 0, dy: -48)
+                return
+            case UInt32(NSLeftArrowFunctionKey):
+                interaction.pan(byViewDeltaX: 48, dy: 0)
+                return
+            case UInt32(NSRightArrowFunctionKey):
+                interaction.pan(byViewDeltaX: -48, dy: 0)
+                return
+            default:
+                break
+            }
+        }
+        super.keyDown(with: event)
+    }
+
     // MARK: - 清屏颜色
 
     /// 设置清屏颜色（RGBA，各分量 0...1）。
@@ -453,18 +674,23 @@ public final class MapCanvasView: NSView {
 /// SwiftUI 封装：把 `MapCanvasView` 嵌入应用壳内容区。
 public struct MapCanvasRepresentable: NSViewRepresentable {
     private let telemetry: CanvasTelemetry
+    private let interaction: MapInteractionController?
 
-    public init(telemetry: CanvasTelemetry) {
+    public init(telemetry: CanvasTelemetry, interaction: MapInteractionController? = nil) {
         self.telemetry = telemetry
+        self.interaction = interaction
     }
 
     public func makeNSView(context: Context) -> MapCanvasView {
         let view = MapCanvasView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
         view.telemetry = telemetry
+        view.interaction = interaction
         return view
     }
 
     public func updateNSView(_ nsView: MapCanvasView, context: Context) {
-        // 遥测对象在 makeNSView 时已绑定；尺寸与 DPI 由视图自身监听。
+        if nsView.interaction !== interaction {
+            nsView.interaction = interaction
+        }
     }
 }

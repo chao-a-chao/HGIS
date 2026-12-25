@@ -55,12 +55,15 @@ public struct AppShellView: View {
     @StateObject private var dock: DockLayout
     @StateObject private var appearance: AppearanceStore
     @State private var store: EngineStore?
+    @State private var mapInteraction: MapInteractionController
 
     @MainActor
     public init(appearance: AppearanceStore? = nil) {
         _dock = StateObject(wrappedValue: DockLayout())
         _appearance = StateObject(wrappedValue: appearance ?? AppearanceStore())
-        _store = State(initialValue: try? EngineStore())
+        let store = try? EngineStore()
+        _store = State(initialValue: store)
+        _mapInteraction = State(initialValue: MapInteractionController(store: store))
     }
 
     public var body: some View {
@@ -68,15 +71,21 @@ public struct AppShellView: View {
             VisualEffectBackground(material: .underWindowBackground)
                 .ignoresSafeArea()
             VStack(spacing: 0) {
-                DockWorkspaceView(telemetry: telemetry, dock: dock, store: store)
+                DockWorkspaceView(
+                    telemetry: telemetry,
+                    dock: dock,
+                    store: store,
+                    interaction: mapInteraction
+                )
                 Divider()
-                StatusBar(telemetry: telemetry)
+                StatusBar(telemetry: telemetry, store: store, interaction: mapInteraction)
             }
         }
         .background(WindowConfigurator())
         .preferredColorScheme(appearance.selection.colorScheme)
         .navigationTitle(AppInfo.name)
         .focusedSceneValue(\.dockLayout, dock)
+        .focusedSceneValue(\.mapInteraction, mapInteraction)
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button {
@@ -152,6 +161,7 @@ struct DockWorkspaceView: View {
     @ObservedObject var telemetry: CanvasTelemetry
     @ObservedObject var dock: DockLayout
     var store: EngineStore?
+    var interaction: MapInteractionController?
 
     var body: some View {
         HSplitView {
@@ -160,7 +170,7 @@ struct DockWorkspaceView: View {
                     .frame(minWidth: 200, idealWidth: 250, maxWidth: 360)
             }
             ZStack(alignment: .topTrailing) {
-                MapCanvasRepresentable(telemetry: telemetry)
+                MapCanvasRepresentable(telemetry: telemetry, interaction: interaction)
                 HudOverlay(telemetry: telemetry)
             }
             .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
@@ -348,16 +358,49 @@ struct ContentPlaceholder: View {
     }
 }
 
+/// 状态栏：CRS、光标坐标、比例尺（比率 + 图形比例尺）、旋转角、画布/帧率与后端信息。
 struct StatusBar: View {
     @ObservedObject var telemetry: CanvasTelemetry
+    var store: EngineStore?
+    var interaction: MapInteractionController?
 
     var body: some View {
-        HStack(spacing: 14) {
-            Text("CRS: 未设置")
-            Text("比例尺: —")
-            Text("坐标: —")
+        let crs = store?.project.crs
+        let camera = interaction?.camera ?? store.map { MapCamera($0.view) } ?? MapCamera()
+        let coordinate = interaction?.cursorWorld.map {
+            MapStatusModel.coordinateText(world: $0, crs: crs)
+        } ?? "—"
+        let ratio = MapStatusModel.scaleRatioText(
+            scale: camera.scale,
+            crs: crs,
+            centerY: camera.centerY
+        ) ?? "—"
+        let scaleBar = MapStatusModel.scaleBar(
+            scale: camera.scale,
+            crs: crs,
+            centerY: camera.centerY
+        )
+        HStack(spacing: 12) {
+            Text("CRS: \(MapStatusModel.crsLabel(crs))")
+                .lineLimit(1)
+            Text("比例尺: \(ratio)")
+                .monospacedDigit()
+                .lineLimit(1)
+            if let scaleBar {
+                ScaleBarIndicator(bar: scaleBar)
+            }
+            Text("坐标: \(coordinate)")
+                .monospacedDigit()
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if abs(camera.rotation) > 1e-9 {
+                Text("旋转: \(MapStatusModel.rotationText(radians: camera.rotation))")
+                    .monospacedDigit()
+                    .lineLimit(1)
+            }
             if telemetry.width > 0, telemetry.height > 0 {
                 Text("画布: \(telemetry.width)×\(telemetry.height) @\(String(format: "%.1fx", telemetry.scaleFactor))")
+                    .lineLimit(1)
             }
             if telemetry.isRendering {
                 Text(String(format: "%.1f fps", telemetry.averageFPS))
@@ -373,7 +416,7 @@ struct StatusBar: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            Spacer()
+            Spacer(minLength: 4)
             Text(telemetry.adapter.isEmpty ? "就绪" : "\(telemetry.backend) · \(telemetry.adapter)")
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -381,8 +424,39 @@ struct StatusBar: View {
         .font(.caption)
         .foregroundStyle(.secondary)
         .padding(.horizontal, 12)
-        .padding(.vertical, 5)
+        .padding(.vertical, 4)
         .background(.bar)
+    }
+}
+
+/// 图形比例尺：线段长度与当前缩放下的实际距离对应。
+struct ScaleBarIndicator: View {
+    let bar: MapScaleBar
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(bar.label)
+                .font(.system(size: 10))
+                .monospacedDigit()
+                .foregroundStyle(.tertiary)
+                .fixedSize()
+            ZStack(alignment: .bottom) {
+                Rectangle()
+                    .fill(Color.secondary.opacity(0.65))
+                    .frame(width: max(bar.points, 12), height: 2)
+                HStack {
+                    Rectangle().frame(width: 1, height: 5)
+                    Spacer()
+                    Rectangle().frame(width: 1, height: 5)
+                }
+                .foregroundStyle(Color.secondary.opacity(0.65))
+                .frame(width: max(bar.points, 12), height: 5, alignment: .bottom)
+            }
+            .frame(height: 6, alignment: .bottom)
+        }
+        .help("图上比例尺：\(bar.label)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("图形比例尺 \(bar.label)")
     }
 }
 

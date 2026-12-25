@@ -26,6 +26,7 @@ struct HGISApp: App {
 struct HGISCommands: Commands {
     @ObservedObject var appearance: AppearanceStore
     @FocusedValue(\.dockLayout) private var dock
+    @FocusedValue(\.mapInteraction) private var mapInteraction
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
@@ -95,6 +96,27 @@ struct HGISCommands: Commands {
         }
 
         CommandMenu("视图") {
+            Button("放大") {
+                mapInteraction?.zoom(by: 1.25)
+            }
+            .keyboardShortcut("=", modifiers: .command)
+            .disabled(mapInteraction == nil)
+            Button("缩小") {
+                mapInteraction?.zoom(by: 0.8)
+            }
+            .keyboardShortcut("-", modifiers: .command)
+            .disabled(mapInteraction == nil)
+            Button("重置视图") {
+                mapInteraction?.resetView()
+            }
+            .keyboardShortcut("0", modifiers: .command)
+            .disabled(mapInteraction == nil)
+            Button("重置旋转") {
+                mapInteraction?.resetRotation()
+            }
+            .keyboardShortcut("r", modifiers: [.command, .option])
+            .disabled(mapInteraction == nil)
+            Divider()
             Button("切换全屏") {
                 NSApp.keyWindow?.toggleFullScreen(nil)
             }

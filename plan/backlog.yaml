@@ -773,6 +773,8 @@ epics:
         deliverable: 平移/缩放/旋转、触控板手势、快捷键、坐标/比例尺/CRS/帧率状态栏
         acceptance: 手势跟手；ProMotion 下流畅；坐标显示随光标更新
         verify: 手工验收
+        status: review
+        note: 新增 MapInteraction（相机数学/手势/快捷键/状态栏格式化/控制器经 view.set 提交）、状态栏 CRS/坐标/比例尺/图形比例尺/旋转/帧率与视图菜单；view.set 改为不可撤销不污染撤销栈；Swift 45 项、hgis-engine 47 项、hgis-ffi 14 项测试通过；待人工验收手势跟手与 ProMotion
       - id: T0053
         title: 打开文件、拖放、最近打开与文件关联
         size: M

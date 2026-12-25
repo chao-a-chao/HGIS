@@ -1058,7 +1058,8 @@ impl CommandBus {
     /// 在事务中执行命令（T0042）：`history.begin` → 执行命令 → 成功 `history.commit`，失败 `history.rollback`。
     ///
     /// 事务标签取命令元数据的 `title`；失败的命令（校验失败、处理器错误、确认缺失）不会留下历史记录，
-    /// 事务栈保持调用前深度。
+    /// 事务栈保持调用前深度。元数据 `undoable = false` 的命令（如 `view.set` 高频相机交互）
+    /// 直接执行、不开启事务，避免平移/缩放污染撤销栈。
     pub fn execute_in_transaction(
         &self,
         session: &mut Session,
@@ -1067,14 +1068,16 @@ impl CommandBus {
         params: Value,
         options: &ExecuteOptions,
     ) -> Result<CommandOutcome> {
-        let title = self
+        let metadata = self
             .registry
             .get(command)
             .ok_or_else(|| HgisError::InvalidInput(format!("未知命令：{command}")))?
             .metadata()
-            .title
             .clone();
-        history.begin(session, title)?;
+        if !metadata.undoable {
+            return self.execute(session, command, params, options);
+        }
+        history.begin(session, metadata.title)?;
         match self.execute(session, command, params, options) {
             Ok(outcome) => {
                 if let Err(err) = history.commit(session) {
@@ -1507,9 +1510,9 @@ fn register_builtins(registry: &mut CommandRegistry) -> Result<()> {
 
     registry.register(CommandSpec::new(
         CommandMetadata::new(CommandId::new(builtin_ids::VIEW_SET)?, "设置视图", "view")
-            .with_description("设置地图视图中心、缩放、旋转与视口尺寸")
+            .with_description("设置地图视图中心、缩放、旋转与视口尺寸（高频交互，不进入撤销栈）")
             .with_icon("map")
-            .with_undoable(true)
+            .with_undoable(false)
             .with_params(ParamSchema::new(vec![
                 ParamField::optional("center_x", ParamKind::number())
                     .with_default(serde_json::json!(0.0))
