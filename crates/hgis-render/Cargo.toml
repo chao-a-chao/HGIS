@@ -24,3 +24,7 @@ harness = false
 [[bench]]
 name = "scene"
 harness = false
+
+[[bench]]
+name = "lod"
+harness = false
