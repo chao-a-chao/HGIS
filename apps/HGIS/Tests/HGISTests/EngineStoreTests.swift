@@ -186,7 +186,8 @@ struct EngineStoreTests {
         #expect(store.projectionPasses == 0)
         #expect(store.history.undoDepth == 3, "历史摘要随命令结果立即更新")
 
-        try await Task.sleep(for: .milliseconds(200))
+        // 固定 sleep 在 CI 高负载下会因 MainActor 任务被延后而抖动，改为轮询等待投影完成
+        await waitUntil(timeout: .seconds(3)) { store.projectionPasses >= 1 }
         #expect(store.layers.map(\.name) == ["A", "B", "C"])
         #expect(store.projectionPasses == 1, "三批事件合并为一次投影")
 
@@ -227,5 +228,22 @@ struct EngineStoreTests {
         #expect(removed.featureIDs(for: 2).isEmpty)
         #expect(removed.featureIDs(for: 1) == [3, 5])
         #expect(removed.featureCount == 2)
+    }
+}
+
+/// 轮询等待异步条件成立，超时记为测试失败；用于替代易受 CI 负载影响的固定 `Task.sleep`。
+@MainActor
+private func waitUntil(
+    timeout: Duration,
+    interval: Duration = .milliseconds(10),
+    _ condition: () -> Bool
+) async {
+    let deadline = ContinuousClock.now + timeout
+    while !condition() {
+        if ContinuousClock.now >= deadline {
+            Issue.record("等待条件超时（\(timeout)）")
+            return
+        }
+        try? await Task.sleep(for: interval)
     }
 }
