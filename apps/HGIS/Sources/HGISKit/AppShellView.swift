@@ -54,11 +54,13 @@ public struct AppShellView: View {
     @StateObject private var telemetry = CanvasTelemetry()
     @StateObject private var dock: DockLayout
     @StateObject private var appearance: AppearanceStore
+    @State private var store: EngineStore?
 
     @MainActor
     public init(appearance: AppearanceStore? = nil) {
         _dock = StateObject(wrappedValue: DockLayout())
         _appearance = StateObject(wrappedValue: appearance ?? AppearanceStore())
+        _store = State(initialValue: try? EngineStore())
     }
 
     public var body: some View {
@@ -66,7 +68,7 @@ public struct AppShellView: View {
             VisualEffectBackground(material: .underWindowBackground)
                 .ignoresSafeArea()
             VStack(spacing: 0) {
-                DockWorkspaceView(telemetry: telemetry, dock: dock)
+                DockWorkspaceView(telemetry: telemetry, dock: dock, store: store)
                 Divider()
                 StatusBar(telemetry: telemetry)
             }
@@ -149,11 +151,12 @@ public struct AppShellView: View {
 struct DockWorkspaceView: View {
     @ObservedObject var telemetry: CanvasTelemetry
     @ObservedObject var dock: DockLayout
+    var store: EngineStore?
 
     var body: some View {
         HSplitView {
             if dock.hasVisiblePanels(in: .left) {
-                DockColumnView(position: .left, dock: dock)
+                DockColumnView(position: .left, dock: dock, store: store)
                     .frame(minWidth: 200, idealWidth: 250, maxWidth: 360)
             }
             ZStack(alignment: .topTrailing) {
@@ -162,7 +165,7 @@ struct DockWorkspaceView: View {
             }
             .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
             if dock.hasVisiblePanels(in: .right) {
-                DockColumnView(position: .right, dock: dock)
+                DockColumnView(position: .right, dock: dock, store: store)
                     .frame(minWidth: 200, idealWidth: 260, maxWidth: 380)
             }
         }
@@ -174,13 +177,14 @@ struct DockWorkspaceView: View {
 struct DockColumnView: View {
     let position: DockPosition
     @ObservedObject var dock: DockLayout
+    var store: EngineStore?
     @State private var isTargeted = false
 
     var body: some View {
         let panels = dock.panels(in: position)
         VStack(spacing: 0) {
             ForEach(Array(panels.enumerated()), id: \.element.id) { index, panel in
-                DockPanelCard(panel: panel, position: position, dock: dock)
+                DockPanelCard(panel: panel, position: position, dock: dock, store: store)
                 if index < panels.count - 1 { Divider() }
             }
         }
@@ -212,6 +216,7 @@ struct DockPanelCard: View {
     let panel: DockPanel
     let position: DockPosition
     @ObservedObject var dock: DockLayout
+    var store: EngineStore?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -266,26 +271,43 @@ struct DockPanelCard: View {
             }
             .help("拖拽面板标题到另一侧停靠")
             Divider()
-            ScrollView {
-                VStack(spacing: 10) {
-                    Image(systemName: panel.systemImage)
-                        .font(.system(size: 32, weight: .regular))
-                        .foregroundStyle(.tertiary)
-                    Text(panel.title)
-                        .font(.title3.weight(.medium))
-                    Text(panel.placeholder)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-                .padding(24)
-                .frame(maxWidth: .infinity)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            panelContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(panel.title)面板")
+    }
+
+    @ViewBuilder
+    private var panelContent: some View {
+        if panel == .toc {
+            if let store {
+                TOCView(store: store)
+            } else {
+                placeholderContent
+            }
+        } else {
+            ScrollView {
+                placeholderContent
+            }
+        }
+    }
+
+    private var placeholderContent: some View {
+        VStack(spacing: 10) {
+            Image(systemName: panel.systemImage)
+                .font(.system(size: 32, weight: .regular))
+                .foregroundStyle(.tertiary)
+            Text(panel.title)
+                .font(.title3.weight(.medium))
+            Text(panel.placeholder)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
     }
 }
 

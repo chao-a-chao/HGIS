@@ -763,6 +763,9 @@ epics:
         deliverable: 图层列表、可见性、拖拽排序、选择、符号缩略、右键菜单、组占位
         acceptance: 千级图层不卡；顺序与渲染一致
         verify: xcodebuild test
+        status: done
+        done_at: "2026-12-26"
+        note: 新增 TOCView/TOCModel/TOCActions 与内容列表停靠面板；显示顺序与引擎绘制顺序相反并做索引换算，支持可见性/选择/拖拽排序/右键菜单/符号缩略/组占位；Swift 41 项测试通过（含千级图层）
       - id: T0052
         title: 地图视图交互与状态栏
         size: M

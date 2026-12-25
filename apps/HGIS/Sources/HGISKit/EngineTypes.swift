@@ -64,7 +64,7 @@ public struct EngineLayer: Identifiable, Equatable, Hashable, Sendable {
         self.visible = dto.visible
     }
 
-    private init(id: UInt64, name: String, source: String?, symbol: String?, visible: Bool) {
+    public init(id: UInt64, name: String, source: String? = nil, symbol: String? = nil, visible: Bool = true) {
         self.id = id
         self.name = name
         self.source = source

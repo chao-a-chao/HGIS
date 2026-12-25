@@ -12,21 +12,22 @@ struct DockSystemTests {
         return (defaults, name)
     }
 
-    @Test("默认停靠布局：目录/工具箱在左，属性表在右")
+    @Test("默认停靠布局：内容列表/目录/工具箱在左，属性表在右")
     func defaultLayout() {
         let (defaults, name) = makeDefaults()
         defer { defaults.removePersistentDomain(forName: name) }
         let dock = DockLayout(defaults: defaults)
+        #expect(dock.position(of: .toc) == .left)
         #expect(dock.position(of: .catalog) == .left)
         #expect(dock.position(of: .toolbox) == .left)
         #expect(dock.position(of: .table) == .right)
-        #expect(dock.panels(in: .left) == [.catalog, .toolbox])
+        #expect(dock.panels(in: .left) == [.toc, .catalog, .toolbox])
         #expect(dock.panels(in: .right) == [.table])
         #expect(dock.panels(in: .hidden).isEmpty)
         #expect(dock.hasVisiblePanels(in: .left))
         #expect(dock.hasVisiblePanels(in: .right))
         #expect(!dock.hasVisiblePanels(in: .hidden))
-        #expect(DockPanel.allCases.count == 3)
+        #expect(DockPanel.allCases.count == 4)
         #expect(!DockPanel.allCases.contains { $0 == .catalog && $0.title.isEmpty })
     }
 
@@ -37,7 +38,7 @@ struct DockSystemTests {
         let dock = DockLayout(defaults: defaults)
         #expect(dock.drop(identifier: DockPanel.table.rawValue, to: .left))
         #expect(dock.position(of: .table) == .left)
-        #expect(dock.panels(in: .left) == [.catalog, .toolbox, .table])
+        #expect(dock.panels(in: .left) == [.toc, .catalog, .toolbox, .table])
         #expect(!dock.hasVisiblePanels(in: .right))
         // 重复放到同一列不产生变化
         #expect(!dock.drop(identifier: DockPanel.table.rawValue, to: .left))
@@ -64,10 +65,10 @@ struct DockSystemTests {
         // 隐藏左侧整列
         dock.hide(.left)
         #expect(!dock.hasVisiblePanels(in: .left))
-        #expect(dock.panels(in: .hidden) == [.catalog, .toolbox])
+        #expect(dock.panels(in: .hidden) == [.toc, .catalog, .toolbox])
         // 恢复左侧列
         dock.restore(.left)
-        #expect(dock.panels(in: .left) == [.catalog, .toolbox])
+        #expect(dock.panels(in: .left) == [.toc, .catalog, .toolbox])
         #expect(dock.position(of: .table) == .right)
         // 隐藏后切换到另一侧再隐藏，恢复时回到新的最近侧
         #expect(dock.move(.catalog, to: .right))
@@ -139,8 +140,12 @@ struct DockSystemTests {
             #expect(!panel.systemImage.isEmpty)
             #expect(!panel.placeholder.isEmpty)
             #expect(DockPanel(dragIdentifier: panel.rawValue) == panel)
-            #expect(panel.sidebarItem.title == panel.title)
-            #expect(panel.sidebarItem.systemImage == panel.systemImage)
+            if let item = panel.sidebarItem {
+                #expect(item.title == panel.title)
+                #expect(item.systemImage == panel.systemImage)
+            } else {
+                #expect(panel == .toc)
+            }
         }
         #expect(DockPanel(dragIdentifier: "map") == nil)
     }

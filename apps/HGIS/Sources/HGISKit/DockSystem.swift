@@ -31,6 +31,7 @@ public enum DockPosition: String, CaseIterable, Identifiable, Hashable, Sendable
 
 /// 可停靠面板（目录、工具箱、属性表）；地图画布始终作为主内容区。
 public enum DockPanel: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case toc
     case catalog
     case toolbox
     case table
@@ -39,6 +40,7 @@ public enum DockPanel: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     public var title: String {
         switch self {
+        case .toc: "内容列表"
         case .catalog: "目录"
         case .toolbox: "工具箱"
         case .table: "属性表"
@@ -47,6 +49,7 @@ public enum DockPanel: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     public var systemImage: String {
         switch self {
+        case .toc: "list.bullet.indent"
         case .catalog: "folder"
         case .toolbox: "wrench.and.screwdriver"
         case .table: "tablecells"
@@ -55,15 +58,17 @@ public enum DockPanel: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     public var placeholder: String {
         switch self {
-        case .catalog: "目录窗格将在 T0051 实现"
+        case .toc: "图层列表（TOC）"
+        case .catalog: "目录窗格将在 T0053 实现"
         case .toolbox: "工具箱将在 T2025 实现"
         case .table: "属性表将在 T1040 实现"
         }
     }
 
-    /// 与侧边栏入口 `SidebarItem` 的映射（保留旧入口兼容）。
-    public var sidebarItem: SidebarItem {
+    /// 与侧边栏入口 `SidebarItem` 的映射（TOC 无对应旧入口）。
+    public var sidebarItem: SidebarItem? {
         switch self {
+        case .toc: nil
         case .catalog: .catalog
         case .toolbox: .toolbox
         case .table: .table
@@ -81,6 +86,7 @@ public enum DockPanel: String, CaseIterable, Identifiable, Hashable, Sendable {
 @MainActor
 public final class DockLayout: ObservableObject {
     public static let defaultPositions: [DockPanel: DockPosition] = [
+        .toc: .left,
         .catalog: .left,
         .toolbox: .left,
         .table: .right,
