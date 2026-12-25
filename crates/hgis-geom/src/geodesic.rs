@@ -672,4 +672,305 @@ mod tests {
             + solver.polygon_area(&square(10.0, 10.0)).unwrap();
         assert!((total - sum).abs() < 1e-6);
     }
+
+    /// 确定性 64 位线性同余发生器（Numerical Recipes 常数），不依赖随机种子或外部库。
+    struct Lcg(u64);
+
+    impl Lcg {
+        fn new(seed: u64) -> Self {
+            Self(seed)
+        }
+
+        fn next_u64(&mut self) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            self.0
+        }
+
+        /// [0, 1) 均匀分布（取高 53 位构造双精度尾数）。
+        fn unit(&mut self) -> f64 {
+            (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
+        }
+
+        fn range(&mut self, low: f64, high: f64) -> f64 {
+            low + (high - low) * self.unit()
+        }
+    }
+
+    /// 经度差归一化到 [-180, 180]，用于跨日期变更线的往返比较。
+    fn lon_delta(lon_a: f64, lon_b: f64) -> f64 {
+        (lon_a - lon_b + 540.0).rem_euclid(360.0) - 180.0
+    }
+
+    /// 往返校验：inverse → direct 应回到目标点，且再次 inverse 距离接近 0。
+    /// 容差依据：GeographicLib（Karney 算法）正反算精度为纳米级，1e-8° 约 1 mm（赤道），
+    /// 足以发现真实的符号/单位/经纬顺序错误，又不会因高纬度经度收敛而误报。
+    fn assert_direct_inverse_round_trip(
+        solver: &GeodesicSolver,
+        from: Coord,
+        to: Coord,
+        context: &str,
+    ) {
+        let inv = solver.inverse(from, to);
+        assert!(
+            inv.distance.is_finite() && inv.distance >= 0.0,
+            "{context}: distance = {}",
+            inv.distance
+        );
+        assert!(
+            inv.azimuth_start.is_finite(),
+            "{context}: azimuth_start = {}",
+            inv.azimuth_start
+        );
+        assert!(
+            inv.azimuth_end.is_finite(),
+            "{context}: azimuth_end = {}",
+            inv.azimuth_end
+        );
+
+        let forward = solver.direct(from, inv.azimuth_start, inv.distance);
+        let lat_err = (forward.end.y - to.y).abs();
+        assert!(
+            lat_err < 1e-8,
+            "{context}: 往返纬度误差 {lat_err}°（{} vs {}）",
+            forward.end.y,
+            to.y
+        );
+        // 极点处经度退化（任意经度指向同一点），仅比较纬度
+        if to.y.abs() < 90.0 - 1e-9 {
+            let lon_err = lon_delta(forward.end.x, to.x).abs();
+            assert!(
+                lon_err < 1e-8,
+                "{context}: 往返经度误差 {lon_err}°（{} vs {}）",
+                forward.end.x,
+                to.x
+            );
+        }
+        let back = solver.inverse(forward.end, to);
+        assert!(
+            back.distance < 1e-3,
+            "{context}: 往返剩余距离 {} m",
+            back.distance
+        );
+    }
+
+    #[test]
+    fn geodesic_direct_inverse_roundtrip_latitude_bands_lcg() {
+        let solver = GeodesicSolver::wgs84();
+        // 各纬度带：赤道、中纬、高纬（南北半球对称）与近极区
+        let bands = [
+            (-2.0, 2.0),
+            (20.0, 50.0),
+            (-50.0, -20.0),
+            (65.0, 89.0),
+            (-89.0, -65.0),
+        ];
+        let mut rng = Lcg::new(0x5EED_0010);
+        let mut total = 0usize;
+        for (low, high) in bands {
+            for index in 0..40 {
+                let from = Coord::new(rng.range(-180.0, 180.0), rng.range(low, high));
+                let mut to = Coord::new(rng.range(-180.0, 180.0), rng.range(low, high));
+                if (from.x - to.x).abs() < 1e-6 && (from.y - to.y).abs() < 1e-6 {
+                    to.x = (to.x + 0.5).rem_euclid(360.0) - 180.0;
+                }
+                let context = format!("band [{low}, {high}] #{index}: {from:?} -> {to:?}");
+                assert_direct_inverse_round_trip(&solver, from, to, &context);
+                total += 1;
+            }
+        }
+        assert_eq!(total, 200);
+    }
+
+    #[test]
+    fn geodesic_roundtrip_crosses_prime_meridian_antimeridian_and_equator() {
+        let solver = GeodesicSolver::wgs84();
+        let cases: &[(&str, Coord, Coord)] = &[
+            (
+                "本初子午线",
+                Coord::new(-0.25, 51.5),
+                Coord::new(0.25, 51.5),
+            ),
+            (
+                "本初子午线赤道",
+                Coord::new(-1e-6, 0.0),
+                Coord::new(1e-6, 0.0),
+            ),
+            (
+                "日期变更线",
+                Coord::new(179.75, 10.0),
+                Coord::new(-179.75, 10.0),
+            ),
+            (
+                "日期变更线中纬",
+                Coord::new(179.5, -40.0),
+                Coord::new(-179.0, -35.0),
+            ),
+            (
+                "日期变更线赤道",
+                Coord::new(180.0, 0.0),
+                Coord::new(-170.0, 20.0),
+            ),
+            (
+                "日期变更线高纬",
+                Coord::new(170.0, 60.0),
+                Coord::new(-170.0, 60.0),
+            ),
+            ("赤道向东", Coord::new(0.0, 0.0), Coord::new(179.999, 0.0)),
+            ("赤道跨半球", Coord::new(-90.0, 0.0), Coord::new(90.0, 0.0)),
+            ("高纬近极", Coord::new(0.0, 89.5), Coord::new(180.0, 89.5)),
+            (
+                "高纬近极偏经",
+                Coord::new(10.0, 89.9),
+                Coord::new(-170.0, 89.9),
+            ),
+            ("极点为目标", Coord::new(10.0, 80.0), Coord::new(0.0, 90.0)),
+            (
+                "极点为目标反向经度",
+                Coord::new(-120.0, 70.0),
+                Coord::new(0.0, 90.0),
+            ),
+            ("南极", Coord::new(30.0, -75.0), Coord::new(0.0, -90.0)),
+        ];
+        for (name, from, to) in cases {
+            assert_direct_inverse_round_trip(&solver, *from, *to, name);
+            // 反算对称性：双向距离一致，起点/终点方位角相差 180°（极点处方位角约定特殊，仅比较距离）
+            let forward = solver.inverse(*from, *to);
+            let reverse = solver.inverse(*to, *from);
+            assert!(
+                (forward.distance - reverse.distance).abs() < 1e-6,
+                "{name}: 双向距离差 {} m",
+                (forward.distance - reverse.distance).abs()
+            );
+            if from.y.abs() < 90.0 && to.y.abs() < 90.0 {
+                let diff = ((forward.azimuth_end - reverse.azimuth_start).abs() - 180.0).abs();
+                assert!(diff < 1e-6, "{name}: 反向方位角差 {diff}°");
+            }
+        }
+
+        // 赤道上经差 Δλ 的距离为精确圆弧 a·Δλ（无扁率影响）
+        let arc = solver.distance(Coord::new(-30.0, 0.0), Coord::new(30.0, 0.0));
+        let expected = Ellipsoid::WGS84.a * 60.0_f64.to_radians();
+        assert!(
+            (arc - expected).abs() < 1e-6,
+            "赤道弧长 {arc} vs {expected}"
+        );
+
+        // 跨日期变更线短距离（0.5° 经差）应等于同纬度经差 0.5° 的常规距离
+        let crossing = solver.distance(Coord::new(179.75, 10.0), Coord::new(-179.75, 10.0));
+        let reference = solver.distance(Coord::new(10.0, 10.0), Coord::new(10.5, 10.0));
+        assert!(
+            (crossing - reference).abs() < 1e-6,
+            "跨日期变更线 {crossing} vs 常规 {reference}"
+        );
+    }
+
+    #[test]
+    fn geodesic_triangle_inequality_property_lcg() {
+        let solver = GeodesicSolver::wgs84();
+        let mut rng = Lcg::new(0xA11C_E010);
+        // 容差依据：双精度下 ~2e7 m 距离的相对舍入误差约 1e-16，GeographicLib 误差为纳米级，
+        // 取 1e-6 m（1 微米）+ 1e-12 相对项，远大于数值噪声又远小于真实几何误差。
+        for index in 0..300 {
+            let a = Coord::new(rng.range(-180.0, 180.0), rng.range(-85.0, 85.0));
+            let b = Coord::new(rng.range(-180.0, 180.0), rng.range(-85.0, 85.0));
+            let c = Coord::new(rng.range(-180.0, 180.0), rng.range(-85.0, 85.0));
+            let d_ab = solver.distance(a, b);
+            let d_bc = solver.distance(b, c);
+            let d_ac = solver.distance(a, c);
+            assert!(d_ab >= 0.0 && d_bc >= 0.0 && d_ac >= 0.0);
+            let tolerance = 1e-6 + 1e-12 * (d_ab + d_bc);
+            assert!(
+                d_ac <= d_ab + d_bc + tolerance,
+                "三角不等式违反 #{index}: d(A,C)={d_ac} > d(A,B)+d(B,C)={}（{a:?}, {b:?}, {c:?}）",
+                d_ab + d_bc
+            );
+            assert!(
+                d_ac >= (d_ab - d_bc).abs() - tolerance,
+                "反向三角不等式违反 #{index}: d(A,C)={d_ac} < |d(A,B)-d(B,C)|={}（{a:?}, {b:?}, {c:?}）",
+                (d_ab - d_bc).abs()
+            );
+        }
+    }
+
+    #[test]
+    fn geodesic_wgs84_cgcs2000_difference_bounded_lcg() {
+        let wgs84 = GeodesicSolver::wgs84();
+        let cgcs2000 = GeodesicSolver::cgcs2000();
+        let mut rng = Lcg::new(0xC6C5_2000);
+        let mut max_relative = 0.0_f64;
+        let mut max_absolute = 0.0_f64;
+        let mut max_azimuth_diff = 0.0_f64;
+        for index in 0..120 {
+            let from = Coord::new(rng.range(-180.0, 180.0), rng.range(-80.0, 80.0));
+            let to = Coord::new(rng.range(-180.0, 180.0), rng.range(-80.0, 80.0));
+            let w = wgs84.inverse(from, to);
+            let c = cgcs2000.inverse(from, to);
+            if w.distance < 1.0 {
+                continue;
+            }
+            let absolute = (w.distance - c.distance).abs();
+            let relative = absolute / w.distance;
+            max_relative = max_relative.max(relative);
+            max_absolute = max_absolute.max(absolute);
+            // 两椭球长半轴相同，仅扁率倒数相差 1.462e-6（扁率相差约 1.64e-11），
+            // 距离相对差异应为 1e-9 量级；这里取 1e-8 作为上界。
+            assert!(
+                relative < 1e-8,
+                "#{index}: 相对差 {relative}（WGS84 {} vs CGCS2000 {}）",
+                w.distance,
+                c.distance
+            );
+            assert!(
+                absolute < 0.01,
+                "#{index}: 绝对差 {absolute} m（WGS84 {} vs CGCS2000 {}）",
+                w.distance,
+                c.distance
+            );
+            // 方位角对扁率不敏感，差异应在 1e-6° 以内
+            let azi_diff =
+                ((w.azimuth_start - c.azimuth_start + 180.0).rem_euclid(360.0) - 180.0).abs();
+            max_azimuth_diff = max_azimuth_diff.max(azi_diff);
+            assert!(azi_diff < 1e-6, "#{index}: 起点方位角差 {azi_diff}°");
+            let azi_end_diff =
+                ((w.azimuth_end - c.azimuth_end + 180.0).rem_euclid(360.0) - 180.0).abs();
+            assert!(
+                azi_end_diff < 1e-6,
+                "#{index}: 终点方位角差 {azi_end_diff}°"
+            );
+        }
+        // 防止循环体全部被跳过：至少应比较到有效距离对
+        assert!(max_relative > 0.0, "未比较到有效距离对");
+        assert!(max_absolute > 0.0);
+        assert!(max_azimuth_diff >= 0.0);
+
+        // 不同纬度的多边形面积：相对差同样应在 1e-8 量级以内
+        let square = |x0: f64, y0: f64, size: f64| {
+            Polygon::new(LineString::from_xy(&[
+                (x0, y0),
+                (x0 + size, y0),
+                (x0 + size, y0 + size),
+                (x0, y0 + size),
+                (x0, y0),
+            ]))
+        };
+        for (x0, y0, size) in [
+            (0.0, 0.0, 1.0),
+            (116.0, 39.0, 1.0),
+            (-60.0, -30.0, 2.0),
+            (10.0, 70.0, 1.0),
+        ] {
+            let polygon = square(x0, y0, size);
+            let a_wgs = wgs84.polygon_area(&polygon).unwrap();
+            let a_cgcs = cgcs2000.polygon_area(&polygon).unwrap();
+            let relative = (a_wgs - a_cgcs).abs() / a_wgs;
+            assert!(
+                relative < 1e-8,
+                "面积相对差 {relative}（{x0},{y0} 边长 {size}°：{a_wgs} vs {a_cgcs}）"
+            );
+            assert!(a_wgs > 0.0 && a_cgcs > 0.0);
+        }
+    }
 }
