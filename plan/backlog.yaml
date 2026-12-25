@@ -954,6 +954,9 @@ epics:
         deliverable: 自然断点（Jenks）、分位数、等间隔、标准差、几何间隔、手动断点、样本加速
         acceptance: 与参考实现结果一致；百万值 < 500ms
         verify: cargo test -p hgis-map classification
+        status: done
+        done_at: "2026-12-26"
+        note: "hgis-map 新增 classification 模块（mod.rs + tests.rs 16 测试）：等间隔/分位数/Jenks 动态规划/标准差/几何间隔/手动断点与样本加速（确定性抽样），NaN/无穷忽略，百万值 <500ms；docs/33；verify 16 passed，clippy 通过。"
       - id: T1013
         title: 分级色彩/分级符号/比例符号
         size: M
