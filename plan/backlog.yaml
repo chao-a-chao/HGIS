@@ -1093,6 +1093,9 @@ epics:
         deliverable: 按属性、按图形、按位置（空间索引）、选择模式（新建/添加/移除/交集）
         acceptance: 百万要素按位置选择 < 1s
         verify: cargo test -p hgis-engine selection
+        status: done
+        done_at: "2026-12-26"
+        note: "hgis-engine 新增 selection 模块（selection.rs + tests 9 测试）：按属性谓词、按图形、按位置（空间索引）、新建/添加/移除/交集模式，与 Session 选择状态联动；百万要素按位置选择 0.38s <1s；docs/34；verify 9 passed，clippy 通过。"
       - id: T1042
         title: 选择集与高亮渲染
         size: M
