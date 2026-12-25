@@ -19,7 +19,7 @@ struct HGISApp: App {
         }
 
         Settings {
-            SettingsPlaceholderView()
+            SettingsView()
         }
     }
 }
