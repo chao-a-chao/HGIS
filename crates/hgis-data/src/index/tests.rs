@@ -4,6 +4,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use hgis_geom::{Extent, GeoArrowType, Geometry, Point};
 
+use super::cache::fnv1a64;
 use super::*;
 use crate::error::DataError;
 use crate::model::{FeatureCollection, FeatureCollectionBuilder, Field, FieldType, Scalar, Schema};
@@ -566,4 +567,484 @@ fn index_cache_preserves_index_semantics_and_checksum() {
         SpatialIndex::open_or_build(&collection, &missing, &IndexOptions::new()),
         Err(DataError::Io(_))
     ));
+}
+
+/// 按小端字段顺序构造 `.hgisindex` 字节（用于精确篡改某个字段后重算校验和）。
+struct CacheBuilder {
+    bytes: Vec<u8>,
+}
+
+impl CacheBuilder {
+    fn new(fingerprint: &IndexFingerprint, node_size: u16, item_count: u64) -> Self {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"HGISIDX1");
+        bytes.extend_from_slice(&1u16.to_le_bytes());
+        bytes.extend_from_slice(&0u16.to_le_bytes());
+        bytes.extend_from_slice(&fingerprint.source_len().to_le_bytes());
+        bytes.extend_from_slice(&fingerprint.source_mtime_nanos().to_le_bytes());
+        bytes.extend_from_slice(&fingerprint.source_sample_hash().to_le_bytes());
+        bytes.extend_from_slice(&fingerprint.feature_count().to_le_bytes());
+        let key = fingerprint.key().as_bytes();
+        bytes.extend_from_slice(&(key.len() as u32).to_le_bytes());
+        bytes.extend_from_slice(key);
+        bytes.extend_from_slice(&node_size.to_le_bytes());
+        bytes.extend_from_slice(&0u16.to_le_bytes());
+        bytes.extend_from_slice(&item_count.to_le_bytes());
+        Self { bytes }
+    }
+
+    fn level_count(&mut self, value: u32) -> &mut Self {
+        self.bytes.extend_from_slice(&value.to_le_bytes());
+        self
+    }
+
+    fn node_count(&mut self, value: u32) -> &mut Self {
+        self.bytes.extend_from_slice(&value.to_le_bytes());
+        self
+    }
+
+    fn raw_box(&mut self, values: [f64; 4]) -> &mut Self {
+        for value in values {
+            self.bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        self
+    }
+
+    fn item_id(&mut self, id: u32) -> &mut Self {
+        self.bytes.extend_from_slice(&id.to_le_bytes());
+        self
+    }
+
+    /// 追加 FNV-1a 校验和并返回完整文件字节。
+    fn finish(&self) -> Vec<u8> {
+        let mut bytes = self.bytes.clone();
+        let checksum = fnv1a64(&bytes);
+        bytes.extend_from_slice(&checksum.to_le_bytes());
+        bytes
+    }
+}
+
+/// 改写一个字段后重新计算末尾校验和，使解析器进入字段级校验分支（而非先被校验和拦下）。
+fn resign(bytes: &[u8], patch: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
+    let mut payload = bytes[..bytes.len() - 8].to_vec();
+    patch(&mut payload);
+    let checksum = fnv1a64(&payload);
+    payload.extend_from_slice(&checksum.to_le_bytes());
+    payload
+}
+
+#[test]
+fn index_cache_corrupt_magic_version_and_checksum_branches() {
+    let dir = TempDir::new("corrupt-header");
+    let cache_path = dir.path().join("header.hgisindex");
+    let entries = vec![
+        (3u32, bbox(0.0, 0.0, 1.0, 1.0)),
+        (5u32, bbox(2.0, 2.0, 3.0, 3.0)),
+        (9u32, bbox(0.5, 0.5, 2.5, 2.5)),
+    ];
+    let tree = RTree::build(entries);
+    let fingerprint = IndexFingerprint::new(10, 20, 30, 3, "default");
+    write_hgisindex(&cache_path, &fingerprint, &tree).expect("写入缓存");
+    let valid = fs::read(&cache_path).expect("读取缓存");
+    assert_eq!(
+        read_hgisindex(&cache_path, &fingerprint),
+        Some(tree.clone())
+    );
+
+    // 魔数错误（校验和仍然正确）
+    let mut bad_magic = resign(&valid, |payload| payload[0] = b'X');
+    fs::write(&cache_path, &bad_magic).expect("写入错误魔数");
+    assert_eq!(read_hgisindex(&cache_path, &fingerprint), None);
+
+    // 版本错误：0 与 2 均不支持
+    for version in [0u16, 2] {
+        bad_magic = resign(&valid, |payload| {
+            payload[8..10].copy_from_slice(&version.to_le_bytes());
+        });
+        fs::write(&cache_path, &bad_magic).expect("写入错误版本");
+        assert_eq!(read_hgisindex(&cache_path, &fingerprint), None);
+    }
+
+    // 校验和本身错误：翻转载荷中一个保留字段（标志位）字节，校验和不再匹配
+    let mut flipped = valid.clone();
+    flipped[10] ^= 0x80;
+    fs::write(&cache_path, &flipped).expect("写入翻转位");
+    assert_eq!(read_hgisindex(&cache_path, &fingerprint), None);
+
+    // 校验和字段被替换为另一组载荷的校验和
+    let mut wrong_checksum = valid.clone();
+    let other = resign(&valid, |payload| payload[10] ^= 0x80);
+    wrong_checksum[valid.len() - 8..].copy_from_slice(&other[valid.len() - 8..]);
+    fs::write(&cache_path, &wrong_checksum).expect("写入错配校验和");
+    assert_eq!(read_hgisindex(&cache_path, &fingerprint), None);
+
+    // 恢复后仍可正常读取
+    fs::write(&cache_path, &valid).expect("恢复缓存");
+    assert_eq!(read_hgisindex(&cache_path, &fingerprint), Some(tree));
+}
+
+#[test]
+fn index_cache_corrupt_counts_and_node_size_branches() {
+    let dir = TempDir::new("corrupt-counts");
+    let cache_path = dir.path().join("counts.hgisindex");
+    let fingerprint = IndexFingerprint::new(1, 2, 3, 1, "default");
+    let base = CacheBuilder::new(&fingerprint, 2, 0)
+        .level_count(1)
+        .node_count(1)
+        .raw_box([0.0, 0.0, 1.0, 1.0])
+        .finish();
+    // 基准：空树缓存可读
+    fs::write(&cache_path, &base).expect("写入基准缓存");
+    let loaded = read_hgisindex(&cache_path, &fingerprint).expect("基准缓存可读");
+    assert!(loaded.is_empty());
+
+    // 偏移：node_size 位于 key 之后；item_count 紧随其后 4 字节（node_size + reserved）
+    let key_len = fingerprint.key().len();
+    let node_size_offset = 48 + key_len;
+    let item_count_offset = node_size_offset + 4;
+    let level_count_offset = item_count_offset + 8;
+
+    // node_size < 2（0 与 1）
+    for node_size in [0u16, 1] {
+        let bad = resign(&base, |payload| {
+            payload[node_size_offset..node_size_offset + 2]
+                .copy_from_slice(&node_size.to_le_bytes());
+        });
+        fs::write(&cache_path, &bad).expect("写入 node_size");
+        assert_eq!(read_hgisindex(&cache_path, &fingerprint), None);
+    }
+
+    // level_count 为 0（非空树却没有任何层）
+    let with_items = CacheBuilder::new(&fingerprint, 2, 1)
+        .level_count(1)
+        .node_count(1)
+        .raw_box([0.0, 0.0, 1.0, 1.0])
+        .item_id(7)
+        .raw_box([0.0, 0.0, 1.0, 1.0])
+        .finish();
+    fs::write(&cache_path, &with_items).expect("写入单条目缓存");
+    assert!(read_hgisindex(&cache_path, &fingerprint).is_some());
+    let zero_levels = resign(&with_items, |payload| {
+        payload[level_count_offset..level_count_offset + 4].copy_from_slice(&0u32.to_le_bytes());
+    });
+    fs::write(&cache_path, &zero_levels).expect("写入零层数");
+    assert_eq!(read_hgisindex(&cache_path, &fingerprint), None);
+
+    // level_count 超大（64 可解析到层循环并因长度不足失败；65 被 MAX_LEVELS 拒绝）
+    for level_count in [65u32, u32::MAX] {
+        let bad = resign(&with_items, |payload| {
+            payload[level_count_offset..level_count_offset + 4]
+                .copy_from_slice(&level_count.to_le_bytes());
+        });
+        fs::write(&cache_path, &bad).expect("写入超大层数");
+        assert_eq!(read_hgisindex(&cache_path, &fingerprint), None);
+    }
+    let at_limit = resign(&with_items, |payload| {
+        payload[level_count_offset..level_count_offset + 4].copy_from_slice(&64u32.to_le_bytes());
+    });
+    fs::write(&cache_path, &at_limit).expect("写入 64 层");
+    assert_eq!(read_hgisindex(&cache_path, &fingerprint), None);
+
+    // item_count 超大（u64::MAX、刚好超过剩余字节 / 4、超出剩余字节）
+    for item_count in [u64::MAX, (with_items.len() as u64) / 4, 10_000] {
+        let bad = resign(&with_items, |payload| {
+            payload[item_count_offset..item_count_offset + 8]
+                .copy_from_slice(&item_count.to_le_bytes());
+        });
+        fs::write(&cache_path, &bad).expect("写入超大条目数");
+        assert_eq!(read_hgisindex(&cache_path, &fingerprint), None);
+    }
+
+    // item_count 小于实际条目字节数 → 末尾剩余字节，拒绝
+    let fewer_items = resign(&with_items, |payload| {
+        payload[item_count_offset..item_count_offset + 8].copy_from_slice(&0u64.to_le_bytes());
+    });
+    fs::write(&cache_path, &fewer_items).expect("写入过小条目数");
+    assert_eq!(read_hgisindex(&cache_path, &fingerprint), None);
+
+    // 空树带多余字节
+    let mut extra = base[..base.len() - 8].to_vec();
+    extra.push(0xAA);
+    let checksum = fnv1a64(&extra);
+    extra.extend_from_slice(&checksum.to_le_bytes());
+    fs::write(&cache_path, &extra).expect("写入尾部多余字节");
+    assert_eq!(read_hgisindex(&cache_path, &fingerprint), None);
+}
+
+#[test]
+fn index_cache_corrupt_tree_structure_branches() {
+    let dir = TempDir::new("corrupt-tree");
+    let cache_path = dir.path().join("tree.hgisindex");
+    let fingerprint = IndexFingerprint::new(4, 5, 6, 3, "default");
+
+    // node_size = 2、3 个条目 → 叶层 2 个节点、根层 1 个节点
+    let valid = CacheBuilder::new(&fingerprint, 2, 3)
+        .level_count(2)
+        // 叶层 2 个节点：节点 0 覆盖条目 0、1，节点 1 覆盖条目 2
+        .node_count(2)
+        .raw_box([0.0, 0.0, 3.0, 3.0])
+        .raw_box([0.5, 0.5, 2.5, 2.5])
+        // 根层 1 个节点
+        .node_count(1)
+        .raw_box([0.0, 0.0, 3.0, 3.0])
+        .item_id(0)
+        .item_id(1)
+        .item_id(2)
+        .raw_box([0.0, 0.0, 1.0, 1.0])
+        .raw_box([2.0, 2.0, 3.0, 3.0])
+        .raw_box([0.5, 0.5, 2.5, 2.5])
+        .finish();
+    fs::write(&cache_path, &valid).expect("写入合法树缓存");
+    let loaded = read_hgisindex(&cache_path, &fingerprint).expect("合法树缓存可读");
+    assert_eq!(loaded.len(), 3);
+    // 查询结果与按条目框精确判交一致（节点框只做剪枝）
+    for query in [
+        bbox(0.6, 0.6, 0.7, 0.7),
+        bbox(2.1, 2.1, 2.2, 2.2),
+        bbox(2.6, 2.6, 2.7, 2.7),
+        bbox(1.5, 1.5, 2.6, 2.6),
+        bbox(-1.0, -1.0, 5.0, 5.0),
+    ] {
+        let expected: Vec<u32> = [
+            (0u32, [0.0, 0.0, 1.0, 1.0]),
+            (1, [2.0, 2.0, 3.0, 3.0]),
+            (2, [0.5, 0.5, 2.5, 2.5]),
+        ]
+        .into_iter()
+        .filter(|(_, b)| {
+            b[0] <= query.max_x && b[2] >= query.min_x && b[1] <= query.max_y && b[3] >= query.min_y
+        })
+        .map(|(id, _)| id)
+        .collect();
+        assert_eq!(loaded.query(&query), expected, "query = {query:?}");
+    }
+
+    // 叶层节点数不满足 ceil(3 / 2) = 2：写 1 或 3（对应 1 / 3 个节点）
+    let single_leaf = CacheBuilder::new(&fingerprint, 2, 3)
+        .level_count(2)
+        .node_count(1)
+        .raw_box([0.0, 0.0, 3.0, 3.0])
+        .node_count(1)
+        .raw_box([0.0, 0.0, 3.0, 3.0])
+        .item_id(0)
+        .item_id(1)
+        .item_id(2)
+        .raw_box([0.0, 0.0, 1.0, 1.0])
+        .raw_box([2.0, 2.0, 3.0, 3.0])
+        .raw_box([0.5, 0.5, 2.5, 2.5])
+        .finish();
+    fs::write(&cache_path, &single_leaf).expect("写入错误叶节点数");
+    assert_eq!(read_hgisindex(&cache_path, &fingerprint), None);
+
+    let three_leaves = CacheBuilder::new(&fingerprint, 2, 3)
+        .level_count(2)
+        .node_count(3)
+        .raw_box([0.0, 0.0, 1.0, 1.0])
+        .raw_box([2.0, 2.0, 3.0, 3.0])
+        .raw_box([0.5, 0.5, 2.5, 2.5])
+        .node_count(1)
+        .raw_box([0.0, 0.0, 3.0, 3.0])
+        .item_id(0)
+        .item_id(1)
+        .item_id(2)
+        .raw_box([0.0, 0.0, 1.0, 1.0])
+        .raw_box([2.0, 2.2, 3.0, 3.0])
+        .raw_box([0.5, 0.5, 2.5, 2.5])
+        .finish();
+    fs::write(&cache_path, &three_leaves).expect("写入多余叶节点");
+    assert_eq!(read_hgisindex(&cache_path, &fingerprint), None);
+
+    // 中间层节点数不满足 ceil(prev / node_size)：3 层，叶 2 节点 → 中 1 节点 → 根 1 节点；把中层写 2
+    let wrong_middle = CacheBuilder::new(&fingerprint, 2, 3)
+        .level_count(3)
+        .node_count(2)
+        .raw_box([0.0, 0.0, 1.0, 1.0])
+        .raw_box([2.0, 2.0, 3.0, 3.0])
+        .node_count(2)
+        .raw_box([0.0, 0.0, 1.0, 1.0])
+        .raw_box([2.0, 2.0, 3.0, 3.0])
+        .node_count(1)
+        .raw_box([0.0, 0.0, 3.0, 3.0])
+        .item_id(0)
+        .item_id(1)
+        .item_id(2)
+        .raw_box([0.0, 0.0, 1.0, 1.0])
+        .raw_box([2.0, 2.0, 3.0, 3.0])
+        .raw_box([0.5, 0.5, 2.5, 2.5])
+        .finish();
+    fs::write(&cache_path, &wrong_middle).expect("写入错误中间层节点数");
+    assert_eq!(read_hgisindex(&cache_path, &fingerprint), None);
+
+    // 根层节点数不等于 1：单层 2 个节点（各含条目，但根必须唯一）
+    let two_roots = CacheBuilder::new(&fingerprint, 4, 3)
+        .level_count(1)
+        .node_count(2)
+        .raw_box([0.0, 0.0, 1.0, 1.0])
+        .raw_box([2.0, 2.0, 3.0, 3.0])
+        .item_id(0)
+        .item_id(1)
+        .item_id(2)
+        .raw_box([0.0, 0.0, 1.0, 1.0])
+        .raw_box([2.0, 2.0, 3.0, 3.0])
+        .raw_box([0.5, 0.5, 2.5, 2.5])
+        .finish();
+    fs::write(&cache_path, &two_roots).expect("写入双根节点");
+    assert_eq!(read_hgisindex(&cache_path, &fingerprint), None);
+
+    // 节点外包框包含 NaN / Inf / -Inf
+    for bad_value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let bad_node = CacheBuilder::new(&fingerprint, 4, 3)
+            .level_count(1)
+            .node_count(1)
+            .raw_box([bad_value, 0.0, 3.0, 3.0])
+            .item_id(0)
+            .item_id(1)
+            .item_id(2)
+            .raw_box([0.0, 0.0, 1.0, 1.0])
+            .raw_box([2.0, 2.0, 3.0, 3.0])
+            .raw_box([0.5, 0.5, 2.5, 2.5])
+            .finish();
+        fs::write(&cache_path, &bad_node).expect("写入非有限节点框");
+        assert_eq!(read_hgisindex(&cache_path, &fingerprint), None);
+    }
+
+    // 条目外包框包含 NaN / Inf
+    for bad_value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let bad_item = CacheBuilder::new(&fingerprint, 4, 3)
+            .level_count(1)
+            .node_count(1)
+            .raw_box([0.0, 0.0, 3.0, 3.0])
+            .item_id(0)
+            .item_id(1)
+            .item_id(2)
+            .raw_box([0.0, 0.0, 1.0, 1.0])
+            .raw_box([2.0, bad_value, 3.0, 3.0])
+            .raw_box([0.5, 0.5, 2.5, 2.5])
+            .finish();
+        fs::write(&cache_path, &bad_item).expect("写入非有限条目框");
+        assert_eq!(read_hgisindex(&cache_path, &fingerprint), None);
+    }
+
+    // 根节点外包框合法但 min > max（Extent::new 拒绝）
+    let inverted = CacheBuilder::new(&fingerprint, 4, 3)
+        .level_count(1)
+        .node_count(1)
+        .raw_box([3.0, 0.0, 0.0, 3.0])
+        .item_id(0)
+        .item_id(1)
+        .item_id(2)
+        .raw_box([0.0, 0.0, 1.0, 1.0])
+        .raw_box([2.0, 2.0, 3.0, 3.0])
+        .raw_box([0.5, 0.5, 2.5, 2.5])
+        .finish();
+    fs::write(&cache_path, &inverted).expect("写入倒置根框");
+    assert_eq!(read_hgisindex(&cache_path, &fingerprint), None);
+}
+
+#[test]
+fn index_cache_corrupt_cache_is_rebuilt_by_open_or_build() {
+    let dir = TempDir::new("corrupt-rebuild");
+    let source = dir.path().join("layer.geojson");
+    fs::write(&source, b"rebuild-source").expect("写入源文件");
+    let collection = point_collection(&grid_points(5, 4, 1.0));
+    let options = IndexOptions::new();
+    let cache_path = cache_path_for_source(&source);
+
+    let original = SpatialIndex::open_or_build(&collection, &source, &options).expect("首次构建");
+    assert!(!original.from_cache());
+    let fingerprint = original.fingerprint().expect("指纹").clone();
+    let valid_bytes = fs::read(&cache_path).expect("读取缓存");
+    let query_box = bbox(1.0, 1.0, 2.0, 2.0);
+    let expected_hits = original.query(&query_box);
+
+    // 多种“校验和正确但结构非法”的损坏形态：都应触发自动重建
+    let key_len = fingerprint.key().len();
+    let node_size_offset = 48 + key_len;
+    let mut corruptions: Vec<(&str, Vec<u8>)> = Vec::new();
+    corruptions.push((
+        "bad magic",
+        resign(&valid_bytes, |payload| payload[0] = b'Z'),
+    ));
+    corruptions.push((
+        "bad version",
+        resign(&valid_bytes, |payload| {
+            payload[8..10].copy_from_slice(&9u16.to_le_bytes());
+        }),
+    ));
+    corruptions.push((
+        "bad node_size",
+        resign(&valid_bytes, |payload| {
+            payload[node_size_offset..node_size_offset + 2].copy_from_slice(&1u16.to_le_bytes());
+        }),
+    ));
+    // 尾部多余字节（校验和覆盖新的载荷）
+    let mut trailing = valid_bytes[..valid_bytes.len() - 8].to_vec();
+    trailing.extend_from_slice(&[0xDE, 0xAD]);
+    let checksum = fnv1a64(&trailing);
+    trailing.extend_from_slice(&checksum.to_le_bytes());
+    corruptions.push(("trailing bytes", trailing));
+    // 首个节点外包框 min_x 写 NaN（偏移：item_count 8 字节 + level_count 4 字节 + 首层 node_count 4 字节）
+    corruptions.push((
+        "nan node box",
+        resign(&valid_bytes, |payload| {
+            let first_node_offset = node_size_offset + 4 + 8 + 4 + 4;
+            payload[first_node_offset..first_node_offset + 8]
+                .copy_from_slice(&f64::NAN.to_le_bytes());
+        }),
+    ));
+    // 首个条目外包框 min_y 写 +Inf（位于节点层与 id 数组之后）
+    corruptions.push((
+        "inf item box",
+        resign(&valid_bytes, |payload| {
+            let item_count_offset = node_size_offset + 4;
+            let item_count = u64::from_le_bytes(
+                payload[item_count_offset..item_count_offset + 8]
+                    .try_into()
+                    .unwrap(),
+            ) as usize;
+            let level_count_offset = item_count_offset + 8;
+            let mut cursor = level_count_offset + 4;
+            let level_count =
+                u32::from_le_bytes(payload[level_count_offset..cursor].try_into().unwrap())
+                    as usize;
+            for _ in 0..level_count {
+                let node_count =
+                    u32::from_le_bytes(payload[cursor..cursor + 4].try_into().unwrap()) as usize;
+                cursor += 4 + node_count * 32;
+            }
+            cursor += item_count * 4;
+            payload[cursor + 8..cursor + 16].copy_from_slice(&f64::INFINITY.to_le_bytes());
+        }),
+    ));
+    // 在合法缓存末尾（校验和之前）插入多余字节并重算校验和
+    let mut trailing = valid_bytes[..valid_bytes.len() - 8].to_vec();
+    trailing.push(0x00);
+    let checksum = fnv1a64(&trailing);
+    trailing.extend_from_slice(&checksum.to_le_bytes());
+    corruptions.push(("trailing bytes", trailing));
+
+    for (name, bytes) in corruptions {
+        fs::write(&cache_path, &bytes).expect("写入损坏缓存");
+        assert_eq!(
+            read_hgisindex(&cache_path, &fingerprint),
+            None,
+            "损坏形态 {name} 应被拒绝"
+        );
+
+        let rebuilt = SpatialIndex::open_or_build(&collection, &source, &options)
+            .unwrap_or_else(|err| panic!("损坏形态 {name} 重建失败: {err}"));
+        assert!(!rebuilt.from_cache(), "损坏形态 {name} 应重建而非复用");
+        assert_eq!(rebuilt.len(), 20, "损坏形态 {name}");
+        assert_eq!(rebuilt.query(&query_box), expected_hits, "损坏形态 {name}");
+        assert_eq!(
+            read_hgisindex(&cache_path, &fingerprint).as_ref(),
+            Some(rebuilt.tree()),
+            "损坏形态 {name} 应写出可读缓存"
+        );
+
+        let cached = SpatialIndex::open_or_build(&collection, &source, &options)
+            .unwrap_or_else(|err| panic!("损坏形态 {name} 二次打开失败: {err}"));
+        assert!(cached.from_cache(), "损坏形态 {name} 重建后应命中缓存");
+        assert_eq!(cached.tree(), rebuilt.tree(), "损坏形态 {name}");
+    }
 }
