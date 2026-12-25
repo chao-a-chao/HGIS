@@ -12,6 +12,7 @@ pub mod provider;
 pub mod raster;
 pub mod shp;
 pub mod table;
+pub mod where_clause;
 
 #[cfg(feature = "gdal")]
 pub mod gdal;
@@ -45,6 +46,10 @@ pub use raster::{
 };
 pub use table::{
     DEFAULT_PAGE_SIZE, MAX_SORT_CACHE, SortKey, Table, TablePage, TableQuery, TableRow,
+};
+pub use where_clause::{
+    BinaryOp, CompiledWhere, Expr, Function, Span, SqlBool, UnaryOp, WhereClause, WhereClauseError,
+    compile_where_clause, filter_collection, parse_where_clause,
 };
 
 /// 本 crate 在分层架构中的层级（L2）。

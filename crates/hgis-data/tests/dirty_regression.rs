@@ -28,10 +28,8 @@ struct TempDir {
 impl TempDir {
     fn new(tag: &str) -> Self {
         let id = NEXT_DIR.fetch_add(1, Ordering::SeqCst);
-        let path = std::env::temp_dir().join(format!(
-            "hgis-dirty-{}-{tag}-{id}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("hgis-dirty-{}-{tag}-{id}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
         Self { path }
@@ -182,10 +180,7 @@ fn poly_content(code: i32, parts: &[Vec<(f64, f64)>]) -> Vec<u8> {
 
 fn append_z(out: &mut Vec<u8>, z_values: &[f64], m_values: Option<&[f64]>) {
     let z_min = z_values.iter().copied().fold(f64::INFINITY, f64::min);
-    let z_max = z_values
-        .iter()
-        .copied()
-        .fold(f64::NEG_INFINITY, f64::max);
+    let z_max = z_values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     push_f64_le(out, z_min);
     push_f64_le(out, z_max);
     for value in z_values {
@@ -198,10 +193,7 @@ fn append_z(out: &mut Vec<u8>, z_values: &[f64], m_values: Option<&[f64]>) {
 
 fn append_m(out: &mut Vec<u8>, m_values: &[f64]) {
     let m_min = m_values.iter().copied().fold(f64::INFINITY, f64::min);
-    let m_max = m_values
-        .iter()
-        .copied()
-        .fold(f64::NEG_INFINITY, f64::max);
+    let m_max = m_values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     push_f64_le(out, m_min);
     push_f64_le(out, m_max);
     for value in m_values {
@@ -399,10 +391,7 @@ fn dirty_gbk_fields_keep_chinese_and_replace_invalid_bytes() {
     let dir = TempDir::new("gbk-invalid");
     let fields = vec![spec("NAME", b'C', 12, 0), spec("NOTE", b'C', 8, 0)];
     let dbf_records = vec![
-        active(&[
-            pad_right(&gbk("北京市"), 12),
-            pad_right(&gbk("东城区"), 8),
-        ]),
+        active(&[pad_right(&gbk("北京市"), 12), pad_right(&gbk("东城区"), 8)]),
         active(&[pad_right(&gbk("上海市"), 12), pad_right(&[0xFF, b'X'], 8)]),
     ];
     let dbf = dbf_bytes(&fields, &dbf_records, 0);
@@ -463,7 +452,15 @@ fn dirty_gbk_truncated_dbf_field_becomes_null() {
     dbf.extend_from_slice(&gbk("北京市"));
 
     let geom = vec![shape_point(0.0, 0.0)];
-    let path = write_layer(&dir, "gbk_short", 1, &geom, [0.0; 4], &dbf, Some(b"GBK".as_slice()));
+    let path = write_layer(
+        &dir,
+        "gbk_short",
+        1,
+        &geom,
+        [0.0; 4],
+        &dbf,
+        Some(b"GBK".as_slice()),
+    );
 
     let layer = read_shapefile(&path).expect("字段被截断的 GBK DBF 应可读");
     assert_eq!(layer.len(), 1);
@@ -578,13 +575,7 @@ fn dirty_zm_point_polyline_polygon_are_downgraded_to_2d() {
     assert!(notice.message.contains("2 条记录"), "{}", notice.message);
 
     // PolygonZ + PolygonM（两个简单顺时针外环，不触发几何修复）。
-    let ring_a = vec![
-        (0.0, 0.0),
-        (0.0, 4.0),
-        (4.0, 4.0),
-        (4.0, 0.0),
-        (0.0, 0.0),
-    ];
+    let ring_a = vec![(0.0, 0.0), (0.0, 4.0), (4.0, 4.0), (4.0, 0.0), (0.0, 0.0)];
     let ring_b = vec![
         (10.0, 10.0),
         (10.0, 14.0),
@@ -778,7 +769,10 @@ fn dirty_bad_polyline_parts_offsets_are_repaired() {
 
     let layer = read_shapefile(&path).expect("分片偏移非法的折线应可读");
     assert_eq!(layer.len(), 1);
-    assert_eq!(layer.schema().geometry_type(), GeoArrowType::MultiLineString);
+    assert_eq!(
+        layer.schema().geometry_type(),
+        GeoArrowType::MultiLineString
+    );
     match layer.collection().row(0).unwrap().geometry().unwrap() {
         Geometry::MultiLineString(multi) => {
             assert_eq!(multi.lines.len(), 2);
@@ -864,7 +858,13 @@ fn dirty_empty_geometry_null_shape_and_empty_layer_are_readable() {
     let layer = read_shapefile(&path).expect("空图层应可读");
     assert!(layer.is_empty());
     assert_eq!(layer.len(), 0);
-    assert!(layer.schema().fields().iter().any(|field| field.name() == "ID"));
+    assert!(
+        layer
+            .schema()
+            .fields()
+            .iter()
+            .any(|field| field.name() == "ID")
+    );
     assert_eq!(layer.schema().geometry_type(), GeoArrowType::Polygon);
     assert_eq!(layer.extent(), None);
     assert_eq!(layer.shape_type(), ShapeType::Polygon);
@@ -926,7 +926,7 @@ fn dirty_shp_tail_truncation_keeps_prior_records_and_nulls_last_geometry() {
 #[test]
 fn dirty_shp_invalid_record_header_and_bad_declared_length() {
     let dir = TempDir::new("bad-record-header");
-    let records = vec![shape_point(1.0, 2.0), shape_point(3.0, 4.0)];
+    let records = [shape_point(1.0, 2.0), shape_point(3.0, 4.0)];
     let mut shp = shp_bytes(1, &records[..1], [1.0, 2.0, 1.0, 2.0]);
     // 追加一条内容长度为 0 的非法记录头；DBF 仍声明 2 条记录。
     shp.extend_from_slice(&2i32.to_be_bytes());
@@ -938,8 +938,7 @@ fn dirty_shp_invalid_record_header_and_bad_declared_length() {
     dir.write("bad_header.prj", WGS84_PRJ.as_bytes());
     dir.write("bad_header.cpg", b"UTF-8");
 
-    let layer =
-        read_shapefile(dir.path().join("bad_header.shp")).expect("记录头非法的 SHP 应可读");
+    let layer = read_shapefile(dir.path().join("bad_header.shp")).expect("记录头非法的 SHP 应可读");
     assert_eq!(layer.len(), 2);
     assert!(layer.collection().row(0).unwrap().geometry().is_some());
     assert_eq!(layer.collection().row(1).unwrap().geometry(), None);
@@ -981,7 +980,11 @@ fn dirty_shp_invalid_record_header_and_bad_declared_length() {
     assert_losses(&layer, &[(LossKind::FileLengthMismatch, 1)]);
     let notice = single_notice(&layer, LossKind::FileLengthMismatch);
     assert_eq!(notice.record, None);
-    assert!(notice.message.contains("声明文件长度"), "{}", notice.message);
+    assert!(
+        notice.message.contains("声明文件长度"),
+        "{}",
+        notice.message
+    );
 }
 
 #[test]
@@ -1002,8 +1005,7 @@ fn dirty_dbf_and_shx_tail_truncation_are_reported() {
     dir.write("dbf_short.prj", WGS84_PRJ.as_bytes());
     dir.write("dbf_short.cpg", b"UTF-8");
 
-    let layer =
-        read_shapefile(dir.path().join("dbf_short.shp")).expect("截断的 DBF 应可读");
+    let layer = read_shapefile(dir.path().join("dbf_short.shp")).expect("截断的 DBF 应可读");
     assert_eq!(layer.len(), 3);
     assert_eq!(attr(&layer, 0, "ID"), Scalar::Int64(1));
     assert_eq!(attr(&layer, 1, "ID"), Scalar::Int64(2));
@@ -1036,8 +1038,7 @@ fn dirty_dbf_and_shx_tail_truncation_are_reported() {
     dir.write("shx_short.prj", WGS84_PRJ.as_bytes());
     dir.write("shx_short.cpg", b"UTF-8");
 
-    let layer =
-        read_shapefile(dir.path().join("shx_short.shp")).expect("截断的 SHX 不应阻塞读取");
+    let layer = read_shapefile(dir.path().join("shx_short.shp")).expect("截断的 SHX 不应阻塞读取");
     assert_eq!(layer.len(), 3);
     assert_eq!(
         layer.shx_entries().map(|entries| entries.len()),
@@ -1050,10 +1051,7 @@ fn dirty_dbf_and_shx_tail_truncation_are_reported() {
     );
     assert_losses(
         &layer,
-        &[
-            (LossKind::TruncatedRecord, 1),
-            (LossKind::ShxMismatch, 1),
-        ],
+        &[(LossKind::TruncatedRecord, 1), (LossKind::ShxMismatch, 1)],
     );
     let tail = single_notice(&layer, LossKind::TruncatedRecord);
     assert_eq!(tail.record, None);
