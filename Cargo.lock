@@ -915,6 +915,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "hgis-bench"
+version = "0.1.0"
+dependencies = [
+ "hgis-core",
+ "hgis-geom",
+ "hgis-render",
+ "serde",
+ "serde_json",
+ "wgpu",
+]
+
+[[package]]
 name = "hgis-cli"
 version = "0.1.0"
 dependencies = [

@@ -14,6 +14,7 @@ const CRATE_LAYERS: &[(&str, u8)] = &[
     ("hgis-analysis", 3),
     ("hgis-render", 3),
     ("hgis-gp", 4),
+    ("hgis-bench", 4),
     ("hgis-engine", 5),
     ("hgis-ffi", 6),
     ("hgis-cli", 6),
@@ -376,7 +377,23 @@ fn collect_bench_summary() -> Result<PathBuf, String> {
     Ok(out_path)
 }
 
-fn cmd_bench() -> ExitCode {
+fn cmd_bench(args: &[String]) -> ExitCode {
+    if args.first().map(String::as_str) == Some("p0") {
+        let mut run_args: Vec<&str> = vec!["run", "--release", "-p", "hgis-bench", "--", "p0"];
+        run_args.extend(args[1..].iter().map(String::as_str));
+        return if run_inherit("bench p0", "cargo", &run_args) {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
+    if !args.is_empty() {
+        eprintln!(
+            "bench: 未知子命令：{}（支持 bench 或 bench p0）",
+            args.join(" ")
+        );
+        return ExitCode::FAILURE;
+    }
     let has_bench = fs::read_dir(root().join("crates"))
         .map(|entries| {
             entries.flatten().any(|entry| {
@@ -558,7 +575,7 @@ fn cmd_gen_bindings(args: &[String]) -> ExitCode {
 
 fn print_help() {
     println!(
-        "HGIS xtask\n\n用法: cargo xtask <command>\n\n命令:\n  ci                       fmt + clippy + test + layering + bench-compile + deny\n  layering                 检查 crate 依赖方向（L0–L6）\n  changed                  列出工作区改动涉及的 crate\n  bench                    运行全部基准并产出 target/bench-results/summary.json\n  gen-bindings [--release] 生成 UniFFI Swift 绑定并准备链接用静态库"
+        "HGIS xtask\n\n用法: cargo xtask <command>\n\n命令:\n  ci                       fmt + clippy + test + layering + bench-compile + deny\n  layering                 检查 crate 依赖方向（L0–L6）\n  changed                  列出工作区改动涉及的 crate\n  bench [p0]              运行全部基准并产出 target/bench-results/summary.json；bench p0 运行百万要素基准并写出 p0-report.json/.md\n  gen-bindings [--release] 生成 UniFFI Swift 绑定并准备链接用静态库"
     );
 }
 
@@ -568,7 +585,7 @@ fn main() -> ExitCode {
         Some("ci") => cmd_ci(),
         Some("layering") => cmd_layering(),
         Some("changed") => cmd_changed(),
-        Some("bench") => cmd_bench(),
+        Some("bench") => cmd_bench(&args[1..]),
         Some("gen-bindings") => cmd_gen_bindings(&args[1..]),
         Some("help" | "--help" | "-h") | None => {
             print_help();
