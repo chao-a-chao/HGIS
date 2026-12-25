@@ -172,23 +172,12 @@ struct StatusBar: View {
     }
 }
 
-/// 设置窗口占位（T0005/T0050 接入真实选项）。
+/// 兼容旧入口：设置窗口现展示版本、许可与项目链接（见 ``SettingsView``）。
 public struct SettingsPlaceholderView: View {
     public init() {}
 
     public var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "gearshape")
-                .font(.system(size: 28))
-                .foregroundStyle(.secondary)
-            Text("设置")
-                .font(.headline)
-            Text("偏好设置将在后续任务中接入")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-        }
-        .frame(width: 420, height: 220)
-        .padding()
+        SettingsView()
     }
 }
 
