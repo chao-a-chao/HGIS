@@ -43,6 +43,7 @@
 | [docs/24-LOD四叉树几何瓦片口径.md](docs/24-LOD四叉树几何瓦片口径.md) | LOD 四叉树几何瓦片：瓦片划分/裁剪/简化、后台构建、父子回退、LRU 与磁盘缓存（T0034） |
 | [docs/25-栅格渲染口径.md](docs/25-栅格渲染口径.md) | 栅格渲染：瓦片纹理上传与 mipmap、拉伸 LUT、波段组合占位、按需加载与缓存预算（T0035） |
 | [docs/26-文字SDF图集口径.md](docs/26-文字SDF图集口径.md) | 文字 SDF 图集：cosmic-text 整形、swash 光栅化、SDF 生成、图集打包/LRU、中英文混排与旋转缩放抗锯齿（T0036） |
+| [docs/27-渲染调度与性能HUD口径.md](docs/27-渲染调度与性能HUD口径.md) | 渲染调度与性能 HUD：脏标记、按需渲染、帧预算/降级、后台预取预测与队列、帧率/批次/显存 HUD 与 Instruments 验收（T0037） |
 | [plan/backlog.yaml](plan/backlog.yaml) | 机器可读任务清单（唯一事实来源，含 deliverable / acceptance / verify / deps / status） |
 | [plan/progress.md](plan/progress.md) | 进度看板（由 `ruby plan/tools/plan.rb board` 生成） |
 | [plan/automation-prompt.md](plan/automation-prompt.md) | 定时任务提示词与细化模式说明 |

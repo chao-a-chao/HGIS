@@ -590,6 +590,21 @@ impl PreparedPrimitives {
         })
     }
 
+    /// 已上传 GPU 顶点/实例缓冲的容量字节数（各缓冲 `size()` 之和，用于 HUD 显存估算）。
+    pub fn gpu_bytes(&self) -> u64 {
+        [
+            &self.polygons,
+            &self.round_joins,
+            &self.joins,
+            &self.segments,
+            &self.points,
+        ]
+        .into_iter()
+        .filter_map(|buffer| buffer.as_ref())
+        .map(wgpu::Buffer::size)
+        .sum()
+    }
+
     /// 是否没有任何可绘制图元。
     pub fn is_empty(&self) -> bool {
         self.polygon_vertex_count == 0

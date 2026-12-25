@@ -728,6 +728,11 @@ impl SceneBatch {
     pub fn draw_calls(&self) -> u32 {
         self.counts.draw_calls()
     }
+
+    /// 本批次 GPU 顶点/实例缓冲占用字节数（各缓冲容量之和）。
+    pub fn gpu_bytes(&self) -> u64 {
+        self.prepared.gpu_bytes()
+    }
 }
 
 /// 编译结果：按绘制顺序排列的批次（空批次已丢弃）。
@@ -764,6 +769,11 @@ impl CompiledScene {
     /// 总 draw call 数。
     pub fn draw_calls(&self) -> u32 {
         self.stats.draw_calls
+    }
+
+    /// 全部批次 GPU 缓冲占用字节数（估算显存；不含驱动对齐/交换链）。
+    pub fn gpu_bytes(&self) -> u64 {
+        self.batches.iter().map(SceneBatch::gpu_bytes).sum()
     }
 
     /// 在已开启的渲染通道中按批次顺序绘制全部图元（调用方需已设置视口 uniform）。

@@ -12,7 +12,10 @@ uniffi::setup_scaffolding!();
 
 mod canvas;
 mod engine;
-pub use canvas::{CanvasFrameStats, CanvasInfo, CanvasSize, RenderCanvas, canvas_physical_size};
+pub use canvas::{
+    CanvasFrameStats, CanvasHud, CanvasInfo, CanvasSize, RenderCanvas, RenderModeDto,
+    canvas_physical_size,
+};
 pub use engine::{
     CommandInfoDto, CommandResultDto, Engine, EngineEventDto, EngineEventListener, HistoryDto,
     HistoryResultDto, LayerDto, LayerSelectionDto, ProjectDto, SelectionDto, ViewDto,

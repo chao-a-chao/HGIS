@@ -10,7 +10,8 @@
 //! - [`scene`]：场景编译（图层 → 符号 → 绘制批次，可见性/范围过滤、批次合并与编译缓存）。
 //! - [`lod`]：LOD 四叉树几何瓦片（划分/裁剪/简化、后台构建、父子回退、LRU 与磁盘缓存）；
 //! - [`raster`]：栅格渲染（瓦片纹理上传与 mipmap、拉伸 LUT、波段组合占位、按需加载与缓存预算）；
-//! - [`text`]：文字 SDF 图集（cosmic-text 整形、swash 光栅化、SDF 生成、字形图集缓存与旋转/缩放渲染）。
+//! - [`text`]：文字 SDF 图集（cosmic-text 整形、swash 光栅化、SDF 生成、字形图集缓存与旋转/缩放渲染）；
+//! - [`schedule`]：渲染调度（脏标记、按需渲染、帧预算/降级、后台预取预测与队列、性能 HUD 数据）。
 
 pub mod camera;
 pub mod canvas;
@@ -18,6 +19,7 @@ pub mod lod;
 pub mod primitives;
 pub mod raster;
 pub mod scene;
+pub mod schedule;
 pub mod stats;
 pub mod text;
 
@@ -30,6 +32,12 @@ pub use scene::{
     CompiledScene, DEFAULT_CULL_MARGIN, DataVersion, Layer, LayerId, LayerSymbol, LineSymbol,
     PointSymbol, PolygonSymbol, PrimitiveCounts, SceneBatch, SceneCache, SceneCacheStats,
     SceneCompiler, SceneStats,
+};
+pub use schedule::{
+    DegradeAction, DirtyFlags, DirtyReason, FrameBudget, FrameBudgetState, FrameDecision,
+    FrameOutcome, HudInputs, HudSnapshot, PrefetchPlan, PrefetchQueue, PrefetchResult,
+    PrefetchStats, RenderMode, RenderScheduler, SchedulerConfig, SchedulerStats, ViewportPredictor,
+    VramCategory, VramTracker, VramUsage,
 };
 pub use stats::{FPS_WINDOW, FpsMeter, FrameStats, FrameTiming};
 pub use text::{

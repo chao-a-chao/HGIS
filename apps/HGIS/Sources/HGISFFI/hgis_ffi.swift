@@ -1363,14 +1363,38 @@ public func FfiConverterTypeEngineEventListener_lift(_ handle: UInt64) throws ->
 public protocol RenderCanvasProtocol: AnyObject, Sendable {
     
     /**
+     * 性能 HUD 快照（帧率/批次/显存/预取/调度状态与多行文本）。
+     */
+    func hud() throws  -> CanvasHud
+    
+    /**
      * 表面/设备信息。
      */
     func info() throws  -> CanvasInfo
     
     /**
-     * 渲染并呈现一帧（清屏），返回本帧统计。
+     * 是否需要下一帧（连续模式、有脏标记或待接入后台资源）。
+     */
+    func needsFrame() throws  -> Bool
+    
+    /**
+     * 强制渲染并呈现一帧（清屏），返回本帧统计。
+     *
+     * 不经过按需调度（即使空闲也渲染）；按需路径请使用 [`Self::render_if_needed`]。
      */
     func renderFrame() throws  -> CanvasFrameStats
+    
+    /**
+     * 按需渲染一帧：按调度器脏标记决定渲染或跳过。
+     *
+     * 空闲（无脏标记且无待接入资源）时返回 `None`，不获取表面、不提交 GPU、不呈现。
+     */
+    func renderIfNeeded() throws  -> CanvasFrameStats?
+    
+    /**
+     * 显式请求重绘（下一帧按需渲染将执行）。
+     */
+    func requestRedraw() throws 
     
     /**
      * 更新视图尺寸与 DPI（窗口缩放/屏幕切换），物理尺寸变化时重新配置表面。
@@ -1381,6 +1405,11 @@ public protocol RenderCanvasProtocol: AnyObject, Sendable {
      * 设置清屏颜色（RGBA，各分量 0..=1）。
      */
     func setClearColor(r: Double, g: Double, b: Double, a: Double) throws 
+    
+    /**
+     * 切换渲染模式（默认按需）。
+     */
+    func setRenderMode(mode: RenderModeDto) throws 
     
     /**
      * 最近一次渲染的帧统计（尚未渲染时为零值统计，尺寸/缩放为当前值）。
@@ -1465,6 +1494,18 @@ public convenience init(layerHandle: UInt64, widthPoints: Double, heightPoints: 
 
     
     /**
+     * 性能 HUD 快照（帧率/批次/显存/预取/调度状态与多行文本）。
+     */
+open func hud()throws  -> CanvasHud  {
+    return try  FfiConverterTypeCanvasHud_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_rendercanvas_hud(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * 表面/设备信息。
      */
 open func info()throws  -> CanvasInfo  {
@@ -1477,7 +1518,21 @@ open func info()throws  -> CanvasInfo  {
 }
     
     /**
-     * 渲染并呈现一帧（清屏），返回本帧统计。
+     * 是否需要下一帧（连续模式、有脏标记或待接入后台资源）。
+     */
+open func needsFrame()throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_rendercanvas_needs_frame(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * 强制渲染并呈现一帧（清屏），返回本帧统计。
+     *
+     * 不经过按需调度（即使空闲也渲染）；按需路径请使用 [`Self::render_if_needed`]。
      */
 open func renderFrame()throws  -> CanvasFrameStats  {
     return try  FfiConverterTypeCanvasFrameStats_lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
@@ -1486,6 +1541,31 @@ open func renderFrame()throws  -> CanvasFrameStats  {
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * 按需渲染一帧：按调度器脏标记决定渲染或跳过。
+     *
+     * 空闲（无脏标记且无待接入资源）时返回 `None`，不获取表面、不提交 GPU、不呈现。
+     */
+open func renderIfNeeded()throws  -> CanvasFrameStats?  {
+    return try  FfiConverterOptionTypeCanvasFrameStats.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_rendercanvas_render_if_needed(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * 显式请求重绘（下一帧按需渲染将执行）。
+     */
+open func requestRedraw()throws   {try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_rendercanvas_request_redraw(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -1514,6 +1594,18 @@ open func setClearColor(r: Double, g: Double, b: Double, a: Double)throws   {try
         FfiConverterDouble.lower(g),
         FfiConverterDouble.lower(b),
         FfiConverterDouble.lower(a),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * 切换渲染模式（默认按需）。
+     */
+open func setRenderMode(mode: RenderModeDto)throws   {try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_hgis_ffi_fn_method_rendercanvas_set_render_mode(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeRenderModeDto_lower(mode),uniffiCallStatus
     )
 }
 }
@@ -1754,6 +1846,277 @@ public func FfiConverterTypeCanvasFrameStats_lift(_ buf: RustBuffer) throws -> C
 #endif
 @Sendable public func FfiConverterTypeCanvasFrameStats_lower(_ value: CanvasFrameStats) -> RustBuffer {
     return FfiConverterTypeCanvasFrameStats.lower(value)
+}
+
+
+/**
+ * 性能 HUD 快照（帧率/批次/显存/预取/调度状态）。
+ *
+ * `text` 为多行等宽格式化文本（应用内 HUD 叠加层直接显示）；其余字段供结构化读取与测试。
+ */
+public struct CanvasHud: Equatable, Hashable {
+    /**
+     * 渲染模式（「按需」/「连续」）。
+     */
+    public var mode: String
+    /**
+     * 当前是否空闲（按需模式无脏标记且无待接入资源）。
+     */
+    public var idle: Bool
+    /**
+     * 瞬时 FPS。
+     */
+    public var fpsInstant: Double
+    /**
+     * 滚动窗口平均 FPS。
+     */
+    public var fpsAverage: Double
+    /**
+     * 窗口内最小 FPS。
+     */
+    public var fpsMin: Double
+    /**
+     * 窗口内最大 FPS。
+     */
+    public var fpsMax: Double
+    /**
+     * 本帧 CPU 提交耗时（毫秒）。
+     */
+    public var frameTimeMs: Double
+    /**
+     * 与上一帧起始的间隔（毫秒）。
+     */
+    public var frameIntervalMs: Double
+    /**
+     * 已渲染帧数（调度计数，含强制帧）。
+     */
+    public var framesRendered: UInt64
+    /**
+     * 已跳过（空闲）帧数。
+     */
+    public var framesSkipped: UInt64
+    /**
+     * 已呈现帧数。
+     */
+    public var framesPresented: UInt64
+    /**
+     * 场景批次数。
+     */
+    public var batches: UInt32
+    /**
+     * 场景 draw call 数。
+     */
+    public var drawCalls: UInt32
+    /**
+     * GPU 缓冲估算字节数（场景顶点/实例缓冲）。
+     */
+    public var vramBuffersBytes: UInt64
+    /**
+     * GPU 纹理估算字节数（外部注入）。
+     */
+    public var vramTexturesBytes: UInt64
+    /**
+     * 字形图集估算字节数（外部注入）。
+     */
+    public var vramGlyphBytes: UInt64
+    /**
+     * 显存估算总字节数。
+     */
+    public var vramTotalBytes: UInt64
+    /**
+     * 显存预算字节数。
+     */
+    public var vramBudgetBytes: UInt64
+    /**
+     * 待接入的后台预取结果数。
+     */
+    public var prefetchPending: UInt32
+    /**
+     * 降级动作（「正常」/「减少预取」/「降低 LOD」/「跳过标注」）。
+     */
+    public var degrade: String
+    /**
+     * 超预算帧数（累计）。
+     */
+    public var overBudgetFrames: UInt64
+    /**
+     * 多行 HUD 文本（直接显示）。
+     */
+    public var text: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * 渲染模式（「按需」/「连续」）。
+         */mode: String, 
+        /**
+         * 当前是否空闲（按需模式无脏标记且无待接入资源）。
+         */idle: Bool, 
+        /**
+         * 瞬时 FPS。
+         */fpsInstant: Double, 
+        /**
+         * 滚动窗口平均 FPS。
+         */fpsAverage: Double, 
+        /**
+         * 窗口内最小 FPS。
+         */fpsMin: Double, 
+        /**
+         * 窗口内最大 FPS。
+         */fpsMax: Double, 
+        /**
+         * 本帧 CPU 提交耗时（毫秒）。
+         */frameTimeMs: Double, 
+        /**
+         * 与上一帧起始的间隔（毫秒）。
+         */frameIntervalMs: Double, 
+        /**
+         * 已渲染帧数（调度计数，含强制帧）。
+         */framesRendered: UInt64, 
+        /**
+         * 已跳过（空闲）帧数。
+         */framesSkipped: UInt64, 
+        /**
+         * 已呈现帧数。
+         */framesPresented: UInt64, 
+        /**
+         * 场景批次数。
+         */batches: UInt32, 
+        /**
+         * 场景 draw call 数。
+         */drawCalls: UInt32, 
+        /**
+         * GPU 缓冲估算字节数（场景顶点/实例缓冲）。
+         */vramBuffersBytes: UInt64, 
+        /**
+         * GPU 纹理估算字节数（外部注入）。
+         */vramTexturesBytes: UInt64, 
+        /**
+         * 字形图集估算字节数（外部注入）。
+         */vramGlyphBytes: UInt64, 
+        /**
+         * 显存估算总字节数。
+         */vramTotalBytes: UInt64, 
+        /**
+         * 显存预算字节数。
+         */vramBudgetBytes: UInt64, 
+        /**
+         * 待接入的后台预取结果数。
+         */prefetchPending: UInt32, 
+        /**
+         * 降级动作（「正常」/「减少预取」/「降低 LOD」/「跳过标注」）。
+         */degrade: String, 
+        /**
+         * 超预算帧数（累计）。
+         */overBudgetFrames: UInt64, 
+        /**
+         * 多行 HUD 文本（直接显示）。
+         */text: String) {
+        self.mode = mode
+        self.idle = idle
+        self.fpsInstant = fpsInstant
+        self.fpsAverage = fpsAverage
+        self.fpsMin = fpsMin
+        self.fpsMax = fpsMax
+        self.frameTimeMs = frameTimeMs
+        self.frameIntervalMs = frameIntervalMs
+        self.framesRendered = framesRendered
+        self.framesSkipped = framesSkipped
+        self.framesPresented = framesPresented
+        self.batches = batches
+        self.drawCalls = drawCalls
+        self.vramBuffersBytes = vramBuffersBytes
+        self.vramTexturesBytes = vramTexturesBytes
+        self.vramGlyphBytes = vramGlyphBytes
+        self.vramTotalBytes = vramTotalBytes
+        self.vramBudgetBytes = vramBudgetBytes
+        self.prefetchPending = prefetchPending
+        self.degrade = degrade
+        self.overBudgetFrames = overBudgetFrames
+        self.text = text
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension CanvasHud: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCanvasHud: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CanvasHud {
+        return
+            try CanvasHud(
+                mode: FfiConverterString.read(from: &buf), 
+                idle: FfiConverterBool.read(from: &buf), 
+                fpsInstant: FfiConverterDouble.read(from: &buf), 
+                fpsAverage: FfiConverterDouble.read(from: &buf), 
+                fpsMin: FfiConverterDouble.read(from: &buf), 
+                fpsMax: FfiConverterDouble.read(from: &buf), 
+                frameTimeMs: FfiConverterDouble.read(from: &buf), 
+                frameIntervalMs: FfiConverterDouble.read(from: &buf), 
+                framesRendered: FfiConverterUInt64.read(from: &buf), 
+                framesSkipped: FfiConverterUInt64.read(from: &buf), 
+                framesPresented: FfiConverterUInt64.read(from: &buf), 
+                batches: FfiConverterUInt32.read(from: &buf), 
+                drawCalls: FfiConverterUInt32.read(from: &buf), 
+                vramBuffersBytes: FfiConverterUInt64.read(from: &buf), 
+                vramTexturesBytes: FfiConverterUInt64.read(from: &buf), 
+                vramGlyphBytes: FfiConverterUInt64.read(from: &buf), 
+                vramTotalBytes: FfiConverterUInt64.read(from: &buf), 
+                vramBudgetBytes: FfiConverterUInt64.read(from: &buf), 
+                prefetchPending: FfiConverterUInt32.read(from: &buf), 
+                degrade: FfiConverterString.read(from: &buf), 
+                overBudgetFrames: FfiConverterUInt64.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CanvasHud, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.mode, into: &buf)
+        FfiConverterBool.write(value.idle, into: &buf)
+        FfiConverterDouble.write(value.fpsInstant, into: &buf)
+        FfiConverterDouble.write(value.fpsAverage, into: &buf)
+        FfiConverterDouble.write(value.fpsMin, into: &buf)
+        FfiConverterDouble.write(value.fpsMax, into: &buf)
+        FfiConverterDouble.write(value.frameTimeMs, into: &buf)
+        FfiConverterDouble.write(value.frameIntervalMs, into: &buf)
+        FfiConverterUInt64.write(value.framesRendered, into: &buf)
+        FfiConverterUInt64.write(value.framesSkipped, into: &buf)
+        FfiConverterUInt64.write(value.framesPresented, into: &buf)
+        FfiConverterUInt32.write(value.batches, into: &buf)
+        FfiConverterUInt32.write(value.drawCalls, into: &buf)
+        FfiConverterUInt64.write(value.vramBuffersBytes, into: &buf)
+        FfiConverterUInt64.write(value.vramTexturesBytes, into: &buf)
+        FfiConverterUInt64.write(value.vramGlyphBytes, into: &buf)
+        FfiConverterUInt64.write(value.vramTotalBytes, into: &buf)
+        FfiConverterUInt64.write(value.vramBudgetBytes, into: &buf)
+        FfiConverterUInt32.write(value.prefetchPending, into: &buf)
+        FfiConverterString.write(value.degrade, into: &buf)
+        FfiConverterUInt64.write(value.overBudgetFrames, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCanvasHud_lift(_ buf: RustBuffer) throws -> CanvasHud {
+    return try FfiConverterTypeCanvasHud.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeCanvasHud_lower(_ value: CanvasHud) -> RustBuffer {
+    return FfiConverterTypeCanvasHud.lower(value)
 }
 
 
@@ -3177,6 +3540,81 @@ public func FfiConverterTypeFfiError_lift(_ buf: RustBuffer) throws -> FfiError 
     return FfiConverterTypeFfiError.lower(value)
 }
 
+
+/**
+ * 渲染模式（Swift 侧）。
+ */
+
+public enum RenderModeDto: Equatable, Hashable {
+    
+    /**
+     * 按需渲染（默认）：无脏标记且无待接入资源时跳过帧，空闲不耗电。
+     */
+    case onDemand
+    /**
+     * 连续渲染：每个显示周期都渲染（动画/连续交互）。
+     */
+    case continuous
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension RenderModeDto: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRenderModeDto: FfiConverterRustBuffer {
+    typealias SwiftType = RenderModeDto
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RenderModeDto {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .onDemand
+        
+        case 2: return .continuous
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: RenderModeDto, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .onDemand:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .continuous:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRenderModeDto_lift(_ buf: RustBuffer) throws -> RenderModeDto {
+    return try FfiConverterTypeRenderModeDto.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeRenderModeDto_lower(_ value: RenderModeDto) -> RustBuffer {
+    return FfiConverterTypeRenderModeDto.lower(value)
+}
+
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -3220,6 +3658,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterString.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeCanvasFrameStats: FfiConverterRustBuffer {
+    typealias SwiftType = CanvasFrameStats?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeCanvasFrameStats.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeCanvasFrameStats.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -3516,16 +3978,31 @@ private let initializationResult: InitializationResult = {
     if (uniffi_hgis_ffi_checksum_method_bridge_ping() != 53933) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_hgis_ffi_checksum_method_rendercanvas_hud() != 45619) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_hgis_ffi_checksum_method_rendercanvas_info() != 26084) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_hgis_ffi_checksum_method_rendercanvas_render_frame() != 2263) {
+    if (uniffi_hgis_ffi_checksum_method_rendercanvas_needs_frame() != 5432) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_rendercanvas_render_frame() != 26916) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_rendercanvas_render_if_needed() != 4086) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_rendercanvas_request_redraw() != 34051) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hgis_ffi_checksum_method_rendercanvas_resize() != 32212) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hgis_ffi_checksum_method_rendercanvas_set_clear_color() != 60960) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_hgis_ffi_checksum_method_rendercanvas_set_render_mode() != 20767) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_hgis_ffi_checksum_method_rendercanvas_stats() != 15298) {

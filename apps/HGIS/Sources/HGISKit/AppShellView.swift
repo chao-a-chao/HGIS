@@ -72,7 +72,10 @@ public struct AppShellView: View {
                 Group {
                     switch selection ?? .map {
                     case .map:
-                        MapCanvasRepresentable(telemetry: telemetry)
+                        ZStack(alignment: .topTrailing) {
+                            MapCanvasRepresentable(telemetry: telemetry)
+                            HudOverlay(telemetry: telemetry)
+                        }
                     default:
                         ContentPlaceholder(item: selection ?? .map)
                     }
@@ -84,6 +87,14 @@ public struct AppShellView: View {
         }
         .navigationTitle(AppInfo.name)
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    telemetry.showHUD.toggle()
+                } label: {
+                    Label("HUD", systemImage: "gauge")
+                }
+                .help("显示/隐藏性能 HUD")
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     // T0053 接入打开面板

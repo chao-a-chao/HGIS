@@ -209,4 +209,148 @@ struct MapCanvasTests {
         window.contentView = nil
         #expect(view.renderer == nil)
     }
+
+    @Test("按需渲染空闲跳过、请求重绘与连续模式")
+    func renderCanvasOnDemandSkipsIdleFrames() throws {
+        let layer = CAMetalLayer()
+        layer.frame = CGRect(x: 0, y: 0, width: 160, height: 120)
+        layer.contentsScale = 2.0
+        let handle = UInt64(UInt(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))
+        let canvas = try RenderCanvas(
+            layerHandle: handle,
+            widthPoints: 160,
+            heightPoints: 120,
+            scaleFactor: 2.0
+        )
+        // 创建后首帧标脏：按需渲染执行一次
+        #expect(try canvas.needsFrame())
+        let first = try #require(try canvas.renderIfNeeded())
+        #expect(first.frameIndex == 1)
+        #expect(first.framesPresented == 1)
+        #expect(try !canvas.needsFrame())
+        // 空闲：跳过（返回 nil，不获取表面、不呈现）
+        #expect(try canvas.renderIfNeeded() == nil)
+        #expect(try canvas.renderIfNeeded() == nil)
+        let idleHud = try canvas.hud()
+        #expect(idleHud.mode == "按需")
+        #expect(idleHud.idle)
+        #expect(idleHud.framesRendered == 1)
+        #expect(idleHud.framesSkipped >= 2)
+        #expect(idleHud.framesPresented == 1)
+        #expect(idleHud.degrade == "正常")
+        #expect(idleHud.vramBudgetBytes == 256 * 1024 * 1024)
+        #expect(idleHud.vramTotalBytes >= 0)
+        #expect(idleHud.text.contains("FPS:"))
+        #expect(idleHud.text.contains("批次:"))
+        #expect(idleHud.text.contains("显存:"))
+        #expect(idleHud.text.contains("模式: 按需 · 空闲"))
+        // 显式请求重绘：再渲染一帧
+        try canvas.requestRedraw()
+        #expect(try canvas.needsFrame())
+        let second = try #require(try canvas.renderIfNeeded())
+        #expect(second.frameIndex == 2)
+        #expect(second.framesPresented == 2)
+        let redrawHud = try canvas.hud()
+        #expect(redrawHud.framesRendered == 2)
+        #expect(redrawHud.text.contains("重绘原因: 显式"))
+        // 连续模式：每帧都渲染
+        try canvas.setRenderMode(mode: .continuous)
+        let continuous = try #require(try canvas.renderIfNeeded())
+        #expect(continuous.frameIndex == 3)
+        let next = try #require(try canvas.renderIfNeeded())
+        #expect(next.frameIndex == 4)
+        let continuousHud = try canvas.hud()
+        #expect(continuousHud.mode == "连续")
+        #expect(!continuousHud.idle)
+        #expect(continuousHud.framesRendered == 4)
+        #expect(continuousHud.framesSkipped == idleHud.framesSkipped)
+        #expect(continuousHud.text.contains("模式: 连续"))
+        // 切回按需：切换标脏一次，之后恢复空闲
+        try canvas.setRenderMode(mode: .onDemand)
+        let switched = try #require(try canvas.renderIfNeeded())
+        #expect(switched.frameIndex == 5)
+        #expect(try canvas.renderIfNeeded() == nil)
+        #expect(try canvas.hud().framesSkipped > continuousHud.framesSkipped)
+    }
+
+    @MainActor
+    @Test("遥测保存 HUD 快照并默认显示叠加层")
+    func telemetryStoresHudSnapshot() throws {
+        let telemetry = CanvasTelemetry()
+        #expect(telemetry.showHUD)
+        #expect(telemetry.hud == nil)
+        #expect(telemetry.hudText.isEmpty)
+        let layer = CAMetalLayer()
+        layer.frame = CGRect(x: 0, y: 0, width: 80, height: 60)
+        let handle = UInt64(UInt(bitPattern: Unmanaged.passUnretained(layer).toOpaque()))
+        let canvas = try RenderCanvas(
+            layerHandle: handle,
+            widthPoints: 80,
+            heightPoints: 60,
+            scaleFactor: 1.0
+        )
+        _ = try canvas.renderIfNeeded()
+        let hud = try canvas.hud()
+        telemetry.update(hud: hud)
+        #expect(telemetry.hud == hud)
+        #expect(telemetry.hudText == hud.text)
+        #expect(telemetry.hud?.mode == "按需")
+        telemetry.showHUD = false
+        #expect(!telemetry.showHUD)
+    }
+
+    @MainActor
+    @Test("画布视图按需渲染空闲暂停显示链接并可恢复")
+    func canvasViewSuspendsWhenIdleAndResumesOnRedraw() throws {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 150),
+            styleMask: [.titled, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        let view = MapCanvasView(frame: NSRect(x: 0, y: 0, width: 200, height: 150))
+        window.contentView = view
+        view.frame = NSRect(x: 0, y: 0, width: 200, height: 150)
+        view.layoutSubtreeIfNeeded()
+        #expect(view.renderer != nil)
+        #expect(view.renderMode == .onDemand)
+        #expect(!view.isIdleSuspended)
+        // 首帧（创建时标脏）按需渲染
+        let first = view.renderIfNeededFrame()
+        #expect(first != nil)
+        #expect(first?.framesPresented == 1)
+        // 连续空闲 3 帧后暂停显示链接
+        #expect(view.renderIfNeededFrame() == nil)
+        #expect(view.renderIfNeededFrame() == nil)
+        #expect(!view.isIdleSuspended)
+        #expect(view.renderIfNeededFrame() == nil)
+        #expect(view.isIdleSuspended)
+        // 挂起时刷新 HUD 遥测
+        #expect(view.telemetry.hud != nil)
+        #expect(view.telemetry.hud?.mode == "按需")
+        #expect(view.telemetry.hudText.contains("FPS:"))
+        // 显式请求重绘：恢复并渲染
+        view.requestRedraw()
+        #expect(!view.isIdleSuspended)
+        let redrawn = view.renderIfNeededFrame()
+        #expect(redrawn != nil)
+        #expect(redrawn?.framesPresented == 2)
+        // 连续模式：空闲也不暂停，每帧渲染
+        view.setRenderMode(.continuous)
+        for _ in 0..<4 {
+            #expect(view.renderIfNeededFrame() != nil)
+        }
+        #expect(!view.isIdleSuspended)
+        // 切回按需并空闲：再次暂停
+        view.setRenderMode(.onDemand)
+        #expect(view.renderIfNeededFrame() != nil)
+        #expect(view.renderIfNeededFrame() == nil)
+        #expect(view.renderIfNeededFrame() == nil)
+        #expect(view.renderIfNeededFrame() == nil)
+        #expect(view.isIdleSuspended)
+        window.orderOut(nil)
+        window.contentView = nil
+        #expect(view.renderer == nil)
+    }
 }

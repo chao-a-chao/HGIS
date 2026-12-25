@@ -4,6 +4,7 @@ use std::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
 use hgis_render::canvas::{CanvasRenderer, SurfaceInfo, physical_size};
+use hgis_render::schedule::{HudSnapshot, RenderMode};
 use hgis_render::stats::FrameStats;
 
 use crate::FfiError;
@@ -98,6 +99,106 @@ impl From<FrameStats> for CanvasFrameStats {
     }
 }
 
+/// 渲染模式（Swift 侧）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RenderModeDto {
+    /// 按需渲染（默认）：无脏标记且无待接入资源时跳过帧，空闲不耗电。
+    OnDemand,
+    /// 连续渲染：每个显示周期都渲染（动画/连续交互）。
+    Continuous,
+}
+
+impl From<RenderModeDto> for RenderMode {
+    fn from(value: RenderModeDto) -> Self {
+        match value {
+            RenderModeDto::OnDemand => RenderMode::OnDemand,
+            RenderModeDto::Continuous => RenderMode::Continuous,
+        }
+    }
+}
+
+/// 性能 HUD 快照（帧率/批次/显存/预取/调度状态）。
+///
+/// `text` 为多行等宽格式化文本（应用内 HUD 叠加层直接显示）；其余字段供结构化读取与测试。
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct CanvasHud {
+    /// 渲染模式（「按需」/「连续」）。
+    pub mode: String,
+    /// 当前是否空闲（按需模式无脏标记且无待接入资源）。
+    pub idle: bool,
+    /// 瞬时 FPS。
+    pub fps_instant: f64,
+    /// 滚动窗口平均 FPS。
+    pub fps_average: f64,
+    /// 窗口内最小 FPS。
+    pub fps_min: f64,
+    /// 窗口内最大 FPS。
+    pub fps_max: f64,
+    /// 本帧 CPU 提交耗时（毫秒）。
+    pub frame_time_ms: f64,
+    /// 与上一帧起始的间隔（毫秒）。
+    pub frame_interval_ms: f64,
+    /// 已渲染帧数（调度计数，含强制帧）。
+    pub frames_rendered: u64,
+    /// 已跳过（空闲）帧数。
+    pub frames_skipped: u64,
+    /// 已呈现帧数。
+    pub frames_presented: u64,
+    /// 场景批次数。
+    pub batches: u32,
+    /// 场景 draw call 数。
+    pub draw_calls: u32,
+    /// GPU 缓冲估算字节数（场景顶点/实例缓冲）。
+    pub vram_buffers_bytes: u64,
+    /// GPU 纹理估算字节数（外部注入）。
+    pub vram_textures_bytes: u64,
+    /// 字形图集估算字节数（外部注入）。
+    pub vram_glyph_bytes: u64,
+    /// 显存估算总字节数。
+    pub vram_total_bytes: u64,
+    /// 显存预算字节数。
+    pub vram_budget_bytes: u64,
+    /// 待接入的后台预取结果数。
+    pub prefetch_pending: u32,
+    /// 降级动作（「正常」/「减少预取」/「降低 LOD」/「跳过标注」）。
+    pub degrade: String,
+    /// 超预算帧数（累计）。
+    pub over_budget_frames: u64,
+    /// 多行 HUD 文本（直接显示）。
+    pub text: String,
+}
+
+impl From<HudSnapshot> for CanvasHud {
+    fn from(value: HudSnapshot) -> Self {
+        let to_u64 = |value: usize| u64::try_from(value).unwrap_or(u64::MAX);
+        let to_u32 = |value: usize| u32::try_from(value).unwrap_or(u32::MAX);
+        Self {
+            mode: value.mode.label().to_string(),
+            idle: value.idle,
+            fps_instant: value.fps_instant,
+            fps_average: value.fps_average,
+            fps_min: value.fps_min,
+            fps_max: value.fps_max,
+            frame_time_ms: value.frame_time_ms,
+            frame_interval_ms: value.frame_interval_ms,
+            frames_rendered: value.frames_rendered,
+            frames_skipped: value.frames_skipped,
+            frames_presented: value.frames_presented,
+            batches: to_u32(value.batches),
+            draw_calls: value.draw_calls,
+            vram_buffers_bytes: to_u64(value.vram.buffers_bytes),
+            vram_textures_bytes: to_u64(value.vram.textures_bytes),
+            vram_glyph_bytes: to_u64(value.vram.glyph_atlas_bytes),
+            vram_total_bytes: to_u64(value.total_vram_bytes()),
+            vram_budget_bytes: to_u64(value.vram_budget_bytes),
+            prefetch_pending: to_u32(value.prefetch.pending),
+            degrade: value.degrade.label().to_string(),
+            over_budget_frames: value.over_budget_frames,
+            text: value.format_text(),
+        }
+    }
+}
+
 /// 物理像素尺寸（Swift 侧无需重复实现 DPI 换算）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct CanvasSize {
@@ -171,10 +272,46 @@ impl RenderCanvas {
         Ok(())
     }
 
-    /// 渲染并呈现一帧（清屏），返回本帧统计。
+    /// 强制渲染并呈现一帧（清屏），返回本帧统计。
+    ///
+    /// 不经过按需调度（即使空闲也渲染）；按需路径请使用 [`Self::render_if_needed`]。
     pub fn render_frame(&self) -> Result<CanvasFrameStats, FfiError> {
         let mut guard = self.lock()?;
         Ok(guard.render_frame()?.into())
+    }
+
+    /// 按需渲染一帧：按调度器脏标记决定渲染或跳过。
+    ///
+    /// 空闲（无脏标记且无待接入资源）时返回 `None`，不获取表面、不提交 GPU、不呈现。
+    pub fn render_if_needed(&self) -> Result<Option<CanvasFrameStats>, FfiError> {
+        let mut guard = self.lock()?;
+        Ok(guard.render_if_needed()?.map(Into::into))
+    }
+
+    /// 显式请求重绘（下一帧按需渲染将执行）。
+    pub fn request_redraw(&self) -> Result<(), FfiError> {
+        let mut guard = self.lock()?;
+        guard.request_redraw();
+        Ok(())
+    }
+
+    /// 切换渲染模式（默认按需）。
+    pub fn set_render_mode(&self, mode: RenderModeDto) -> Result<(), FfiError> {
+        let mut guard = self.lock()?;
+        guard.set_render_mode(mode.into());
+        Ok(())
+    }
+
+    /// 是否需要下一帧（连续模式、有脏标记或待接入后台资源）。
+    pub fn needs_frame(&self) -> Result<bool, FfiError> {
+        let guard = self.lock()?;
+        Ok(guard.needs_frame())
+    }
+
+    /// 性能 HUD 快照（帧率/批次/显存/预取/调度状态与多行文本）。
+    pub fn hud(&self) -> Result<CanvasHud, FfiError> {
+        let guard = self.lock()?;
+        Ok(guard.hud().into())
     }
 
     /// 表面/设备信息。

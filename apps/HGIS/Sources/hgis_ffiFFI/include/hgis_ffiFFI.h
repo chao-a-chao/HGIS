@@ -305,14 +305,34 @@ void uniffi_hgis_ffi_fn_free_rendercanvas(uint64_t handle, RustCallStatus *_Nonn
 uint64_t uniffi_hgis_ffi_fn_constructor_rendercanvas_new(uint64_t layer_handle, double width_points, double height_points, double scale_factor, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_HUD
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_HUD
+RustBuffer uniffi_hgis_ffi_fn_method_rendercanvas_hud(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_INFO
 #define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_INFO
 RustBuffer uniffi_hgis_ffi_fn_method_rendercanvas_info(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_NEEDS_FRAME
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_NEEDS_FRAME
+int8_t uniffi_hgis_ffi_fn_method_rendercanvas_needs_frame(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_RENDER_FRAME
 #define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_RENDER_FRAME
 RustBuffer uniffi_hgis_ffi_fn_method_rendercanvas_render_frame(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_RENDER_IF_NEEDED
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_RENDER_IF_NEEDED
+RustBuffer uniffi_hgis_ffi_fn_method_rendercanvas_render_if_needed(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_REQUEST_REDRAW
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_REQUEST_REDRAW
+void uniffi_hgis_ffi_fn_method_rendercanvas_request_redraw(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_RESIZE
@@ -323,6 +343,11 @@ RustBuffer uniffi_hgis_ffi_fn_method_rendercanvas_resize(uint64_t ptr, double wi
 #ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_SET_CLEAR_COLOR
 #define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_SET_CLEAR_COLOR
 void uniffi_hgis_ffi_fn_method_rendercanvas_set_clear_color(uint64_t ptr, double r, double g, double b, double a, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_SET_RENDER_MODE
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_SET_RENDER_MODE
+void uniffi_hgis_ffi_fn_method_rendercanvas_set_render_mode(uint64_t ptr, RustBuffer mode, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_FN_METHOD_RENDERCANVAS_STATS
@@ -748,15 +773,39 @@ uint16_t uniffi_hgis_ffi_checksum_method_bridge_ping(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_RENDERCANVAS_HUD
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_RENDERCANVAS_HUD
+uint16_t uniffi_hgis_ffi_checksum_method_rendercanvas_hud(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_RENDERCANVAS_INFO
 #define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_RENDERCANVAS_INFO
 uint16_t uniffi_hgis_ffi_checksum_method_rendercanvas_info(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_RENDERCANVAS_NEEDS_FRAME
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_RENDERCANVAS_NEEDS_FRAME
+uint16_t uniffi_hgis_ffi_checksum_method_rendercanvas_needs_frame(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_RENDERCANVAS_RENDER_FRAME
 #define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_RENDERCANVAS_RENDER_FRAME
 uint16_t uniffi_hgis_ffi_checksum_method_rendercanvas_render_frame(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_RENDERCANVAS_RENDER_IF_NEEDED
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_RENDERCANVAS_RENDER_IF_NEEDED
+uint16_t uniffi_hgis_ffi_checksum_method_rendercanvas_render_if_needed(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_RENDERCANVAS_REQUEST_REDRAW
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_RENDERCANVAS_REQUEST_REDRAW
+uint16_t uniffi_hgis_ffi_checksum_method_rendercanvas_request_redraw(void
     
 );
 #endif
@@ -769,6 +818,12 @@ uint16_t uniffi_hgis_ffi_checksum_method_rendercanvas_resize(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_RENDERCANVAS_SET_CLEAR_COLOR
 #define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_RENDERCANVAS_SET_CLEAR_COLOR
 uint16_t uniffi_hgis_ffi_checksum_method_rendercanvas_set_clear_color(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_RENDERCANVAS_SET_RENDER_MODE
+#define UNIFFI_FFIDEF_UNIFFI_HGIS_FFI_CHECKSUM_METHOD_RENDERCANVAS_SET_RENDER_MODE
+uint16_t uniffi_hgis_ffi_checksum_method_rendercanvas_set_render_mode(void
     
 );
 #endif
