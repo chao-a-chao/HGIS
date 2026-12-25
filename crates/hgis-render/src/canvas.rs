@@ -94,6 +94,29 @@ pub fn validate_clear_color(r: f64, g: f64, b: f64, a: f64) -> Result<wgpu::Colo
     Ok(wgpu::Color { r, g, b, a })
 }
 
+/// 向命令编码器追加一次清屏 RenderPass（`LoadOp::Clear`），供表面呈现与离屏测试共用。
+fn encode_clear_pass(
+    encoder: &mut wgpu::CommandEncoder,
+    view: &wgpu::TextureView,
+    color: wgpu::Color,
+) {
+    let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("hgis.canvas.clear-pass"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(color),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+    });
+}
+
 fn map_surface_error(err: wgpu::SurfaceError) -> HgisError {
     match err {
         wgpu::SurfaceError::Timeout => {
@@ -362,23 +385,7 @@ impl CanvasRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("hgis.canvas.clear"),
             });
-        {
-            let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("hgis.canvas.clear-pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(self.clear_color),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-            });
-        }
+        encode_clear_pass(&mut encoder, &view, self.clear_color);
         Ok(self.finish_frame(frame, encoder, start))
     }
 
@@ -596,5 +603,122 @@ mod tests {
                 "应拒绝 {r},{g},{b},{a}"
             );
         }
+    }
+
+    #[test]
+    fn canvas_offscreen_clear_writes_expected_pixels() {
+        const WIDTH: u32 = 4;
+        const HEIGHT: u32 = 4;
+        // copy_texture_to_buffer 要求 bytes_per_row 为 256 的倍数
+        const ALIGNED_ROW_BYTES: u32 = 256;
+
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::METAL,
+            ..Default::default()
+        });
+        let adapter = match block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: None,
+        })) {
+            Ok(adapter) => adapter,
+            Err(err) => {
+                // 无 Metal 适配器的环境（如非 macOS CI）优雅跳过，避免误报
+                eprintln!("跳过离屏清屏测试：没有可用的 Metal 适配器（{err}）");
+                return;
+            }
+        };
+        let (device, queue) = block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("hgis.canvas.test.device"),
+            required_features: wgpu::Features::empty(),
+            required_limits: wgpu::Limits::default(),
+            memory_hints: wgpu::MemoryHints::Performance,
+            trace: wgpu::Trace::Off,
+        }))
+        .expect("请求 wgpu 设备失败");
+
+        // 用 64/255 等可被 unorm8 精确表示的分量，避开舍入歧义；颜色不同于 DEFAULT_CLEAR_COLOR
+        let color = validate_clear_color(64.0 / 255.0, 128.0 / 255.0, 192.0 / 255.0, 1.0)
+            .expect("清屏颜色有效");
+        let expected = [64u8, 128, 192, 255];
+
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("hgis.canvas.test.target"),
+            size: wgpu::Extent3d {
+                width: WIDTH,
+                height: HEIGHT,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("hgis.canvas.test.readback"),
+            size: u64::from(ALIGNED_ROW_BYTES) * u64::from(HEIGHT),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("hgis.canvas.test.encoder"),
+        });
+        encode_clear_pass(&mut encoder, &view, color);
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(ALIGNED_ROW_BYTES),
+                    rows_per_image: Some(HEIGHT),
+                },
+            },
+            wgpu::Extent3d {
+                width: WIDTH,
+                height: HEIGHT,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.submit(Some(encoder.finish()));
+
+        let slice = readback.slice(..);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| {
+            let _ = sender.send(result);
+        });
+        device
+            .poll(wgpu::PollType::wait())
+            .expect("等待 GPU 完成清屏与拷贝");
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("等待读回缓冲映射超时")
+            .expect("映射读回缓冲失败");
+
+        {
+            let data = slice.get_mapped_range();
+            assert_eq!(data.len(), (ALIGNED_ROW_BYTES * HEIGHT) as usize);
+            for y in 0..HEIGHT {
+                for x in 0..WIDTH {
+                    let offset = (y * ALIGNED_ROW_BYTES + x * 4) as usize;
+                    assert_eq!(
+                        &data[offset..offset + 4],
+                        &expected,
+                        "像素 ({x},{y}) 应为 RGBA {expected:?}，实际 {:?}",
+                        &data[offset..offset + 4]
+                    );
+                }
+            }
+        }
+        readback.unmap();
     }
 }
