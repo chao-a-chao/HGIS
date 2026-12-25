@@ -28,7 +28,7 @@ const CACHE_VERSION: u16 = 1;
 const HEADER_FIXED_LEN: usize = 8 + 2 + 2 + 8 + 8 + 8 + 8 + 4;
 const MAX_LEVELS: usize = 64;
 
-fn fnv1a64(bytes: &[u8]) -> u64 {
+pub(crate) fn fnv1a64(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in bytes {
         hash ^= u64::from(*byte);

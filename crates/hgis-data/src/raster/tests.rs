@@ -4,13 +4,14 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use hgis_geom::Extent;
+use tiff::encoder::compression::{CompressionAlgorithm, Deflate, Lzw};
 
 use crate::error::DataError;
 use crate::raster::overview::{cache_path_for, fnv1a64};
 use crate::raster::range::{ByteRangeSource, FileRangeSource, HttpRangeSource, RangeReader};
 use crate::raster::{
-    GeoTiff, GeoTransform, OverviewOptions, RasterData, RasterDataType, RasterTile, RasterWindow,
-    Resampling,
+    ChunkKind, GeoTiff, GeoTransform, OverviewOptions, RasterData, RasterDataType, RasterTile,
+    RasterWindow, Resampling,
 };
 
 struct TempDir {
@@ -41,8 +42,53 @@ impl Drop for TempDir {
 }
 
 // ---------------------------------------------------------------------------
-// 测试用最小 TIFF 构造器（小端、未压缩、支持条带/瓦片/平面/多 IFD/任意标签）
+// 测试用最小 TIFF 构造器（小端、支持未压缩/Deflate/LZW、条带/瓦片/平面/多 IFD/任意标签）
 // ---------------------------------------------------------------------------
+
+const COMPRESSION_NONE: u16 = 1;
+const COMPRESSION_LZW: u16 = 5;
+const COMPRESSION_DEFLATE: u16 = 8;
+
+/// 用 `tiff` 编码器自带的压缩实现压缩单个块（不引入额外依赖）。
+fn compress_chunk(compression: u16, raw: &[u8]) -> Vec<u8> {
+    match compression {
+        COMPRESSION_NONE => raw.to_vec(),
+        COMPRESSION_DEFLATE => {
+            let mut compressed = Vec::new();
+            Deflate::default()
+                .write_to(&mut compressed, raw)
+                .expect("Deflate 压缩测试块");
+            compressed
+        }
+        COMPRESSION_LZW => {
+            let mut compressed = Vec::new();
+            Lzw.write_to(&mut compressed, raw).expect("LZW 压缩测试块");
+            compressed
+        }
+        other => panic!("不支持的测试压缩方式: {other}"),
+    }
+}
+
+/// 读取首个 IFD 中指定 SHORT 标签的值（用于断言压缩标签确实写入）。
+fn first_ifd_short_tag(bytes: &[u8], tag: u16) -> Option<u16> {
+    let ifd_offset = u32::from_le_bytes(bytes.get(4..8)?.try_into().ok()?) as usize;
+    let count =
+        u16::from_le_bytes(bytes.get(ifd_offset..ifd_offset + 2)?.try_into().ok()?) as usize;
+    for index in 0..count {
+        let entry = ifd_offset + 2 + index * 12;
+        let entry_tag = u16::from_le_bytes(bytes.get(entry..entry + 2)?.try_into().ok()?);
+        if entry_tag == tag {
+            let ty = u16::from_le_bytes(bytes.get(entry + 2..entry + 4)?.try_into().ok()?);
+            if ty == 3 {
+                return Some(u16::from_le_bytes(
+                    bytes.get(entry + 8..entry + 10)?.try_into().ok()?,
+                ));
+            }
+            return None;
+        }
+    }
+    None
+}
 
 #[derive(Clone)]
 enum TagValue {
@@ -60,6 +106,7 @@ struct TestIfd {
     values: Vec<f64>,
     tiled: Option<(u32, u32)>,
     rows_per_strip: u32,
+    compression: u16,
     planar: bool,
     new_subfile_type: u32,
     sample_format_override: Option<u16>,
@@ -83,6 +130,7 @@ impl TestIfd {
             values,
             tiled: None,
             rows_per_strip,
+            compression: COMPRESSION_NONE,
             planar: false,
             new_subfile_type: 0,
             sample_format_override: None,
@@ -108,6 +156,12 @@ impl TestIfd {
 
     fn planar(mut self) -> Self {
         self.planar = true;
+        self
+    }
+
+    /// 设置 TIFF Compression 标签（1 未压缩 / 5 LZW / 8 Deflate），写入块时按同一方式压缩。
+    fn compression(mut self, compression: u16) -> Self {
+        self.compression = compression;
         self
     }
 
@@ -245,8 +299,11 @@ fn build_tiff(ifds: &[TestIfd]) -> Vec<u8> {
                                     }
                                 }
                             }
-                            let raw = RasterData::from_f64_values(ifd.data_type, &tile_values)
-                                .to_le_bytes();
+                            let raw = compress_chunk(
+                                ifd.compression,
+                                &RasterData::from_f64_values(ifd.data_type, &tile_values)
+                                    .to_le_bytes(),
+                            );
                             chunk_offsets.push(bytes.len() as u32);
                             chunk_counts.push(raw.len() as u32);
                             bytes.extend_from_slice(&raw);
@@ -280,8 +337,11 @@ fn build_tiff(ifds: &[TestIfd]) -> Vec<u8> {
                                 }
                             }
                         }
-                        let raw =
-                            RasterData::from_f64_values(ifd.data_type, &strip_values).to_le_bytes();
+                        let raw = compress_chunk(
+                            ifd.compression,
+                            &RasterData::from_f64_values(ifd.data_type, &strip_values)
+                                .to_le_bytes(),
+                        );
                         chunk_offsets.push(bytes.len() as u32);
                         chunk_counts.push(raw.len() as u32);
                         bytes.extend_from_slice(&raw);
@@ -297,7 +357,7 @@ fn build_tiff(ifds: &[TestIfd]) -> Vec<u8> {
             RawEntry::long(256, &[ifd.width]),
             RawEntry::long(257, &[ifd.height]),
             RawEntry::short(258, &bits),
-            RawEntry::short(259, &[1]),
+            RawEntry::short(259, &[ifd.compression]),
             RawEntry::short(262, &[photometric]),
             RawEntry::short(277, &[ifd.bands]),
             RawEntry::short(284, &[if ifd.planar { 2 } else { 1 }]),
@@ -1190,4 +1250,287 @@ fn geotiff_range_sources_and_errors() {
     // 纯数学辅助
     assert_eq!(fnv1a64(b""), 0xcbf2_9ce4_8422_2325);
     assert_eq!(fnv1a64(b"a"), 0xaf63_dc4c_8601_ec8c);
+}
+
+// ---------------------------------------------------------------------------
+// 压缩 GeoTIFF（Deflate / LZW）：元数据、跨块窗口与缓存统计
+// ---------------------------------------------------------------------------
+
+fn compressed_sample(x: u32, y: u32, band: u16) -> f64 {
+    (y * 100 + x * 10) as f64 + f64::from(band)
+}
+
+#[test]
+fn geotiff_deflate_strips_metadata_windows_and_cache() {
+    let dir = TempDir::new("deflate-strips");
+    let (width, height, bands) = (9u32, 7u32, 3u16);
+    let nodata = -9999.0;
+    let values = image_values(width, height, bands, |x, y, band| {
+        if x == 4 && y == 3 && band == 1 {
+            nodata
+        } else {
+            compressed_sample(x, y, band)
+        }
+    });
+    let ifd = TestIfd::strips(width, height, bands, RasterDataType::Int16, values, 3)
+        .compression(COMPRESSION_DEFLATE)
+        .tags({
+            let mut tags = geo_tags(
+                500_000.0,
+                4_000_000.0,
+                10.0,
+                &[(1024, 1), (1025, 1), (3072, 32650)],
+            );
+            tags.push(nodata_tag("-9999"));
+            tags
+        });
+    let bytes = build_tiff(&[ifd]);
+    // 确认文件确实标记为 Deflate（tag 259 = 8），而不是未压缩回退
+    assert_eq!(first_ifd_short_tag(&bytes, 259), Some(COMPRESSION_DEFLATE));
+    let path = write_file(&dir, "deflate_strips.tif", &bytes);
+
+    let raster = GeoTiff::open(&path).expect("打开 Deflate 条带 GeoTIFF");
+    assert_eq!(raster.width(), width);
+    assert_eq!(raster.height(), height);
+    assert_eq!(raster.bands(), bands);
+    assert_eq!(raster.data_type(), RasterDataType::Int16);
+    assert_eq!(raster.crs(), Some("EPSG:32650"));
+    assert_eq!(raster.epsg(), Some(32650));
+    assert_eq!(raster.nodata(), Some(nodata));
+    assert_eq!(
+        raster.extent().expect("范围").to_array(),
+        [500_000.0, 3_999_930.0, 500_090.0, 4_000_000.0]
+    );
+    assert!(!raster.has_overviews());
+    let layout = raster.chunk_layout();
+    assert_eq!(layout.kind, ChunkKind::Strip);
+    assert_eq!((layout.chunk_width, layout.chunk_height), (width, 3));
+    assert_eq!((layout.chunks_across, layout.chunks_down), (1, 3));
+    assert_eq!(layout.chunk_count(), 3);
+    assert_eq!(raster.tile_size(), (width, 3));
+
+    // 全图读取：3 个 Deflate 压缩条带全部解码
+    let full = raster
+        .read_window(RasterWindow::new(0, 0, width, height))
+        .expect("读取全图");
+    assert_eq!(
+        (full.width, full.height, full.bands),
+        (width, height, bands)
+    );
+    for y in 0..height {
+        for x in 0..width {
+            for band in 0..bands {
+                if x == 4 && y == 3 && band == 1 {
+                    assert!(full.is_nodata(band, x, y));
+                    assert_eq!(full.masked_value(band, x, y), None);
+                    assert_eq!(full.value(band, x, y), Some(nodata));
+                } else {
+                    assert!(!full.is_nodata(band, x, y));
+                    let expected = compressed_sample(x, y, band);
+                    assert_eq!(
+                        full.value(band, x, y),
+                        Some(expected),
+                        "全图 ({x},{y}) 波段 {band}"
+                    );
+                }
+            }
+        }
+    }
+    // 条带高度 3、3、1：解码字节数 9×3×3×2×2 + 9×1×3×2 = 378
+    let stats = raster.cache_stats();
+    assert_eq!(stats.misses, 3);
+    assert_eq!(stats.hits, 0);
+    assert_eq!(stats.cached_chunks, 3);
+    assert_eq!(stats.cached_bytes, 378);
+
+    // 跨条带边界窗口（第 1 行到第 5 行）：两个条带已缓存，只命中不重新解码
+    let partial = raster
+        .read_window(RasterWindow::new(2, 1, 5, 5))
+        .expect("跨条带窗口");
+    assert_eq!(
+        (partial.width, partial.height, partial.bands),
+        (5, 5, bands)
+    );
+    for y in 0..5u32 {
+        for x in 0..5u32 {
+            for band in 0..bands {
+                let sx = x + 2;
+                let sy = y + 1;
+                if sx == 4 && sy == 3 && band == 1 {
+                    assert!(partial.is_nodata(band, x, y));
+                    assert_eq!(partial.masked_value(band, x, y), None);
+                } else {
+                    let expected = compressed_sample(sx, sy, band);
+                    assert_eq!(
+                        partial.value(band, x, y),
+                        Some(expected),
+                        "窗口 ({x},{y}) 波段 {band}"
+                    );
+                }
+            }
+        }
+    }
+    let stats = raster.cache_stats();
+    assert_eq!(stats.misses, 3);
+    assert_eq!(stats.hits, 2);
+    assert_eq!(stats.cached_chunks, 3);
+
+    // 末条带（仅 1 行）单独窗口：命中缓存
+    let last_strip = raster
+        .read_window(RasterWindow::new(0, 6, width, 1))
+        .expect("末条带窗口");
+    assert_eq!((last_strip.width, last_strip.height), (width, 1));
+    assert_eq!(last_strip.value(2, 8, 0), Some(compressed_sample(8, 6, 2)));
+    let stats = raster.cache_stats();
+    assert_eq!(stats.misses, 3);
+    assert_eq!(stats.hits, 3);
+
+    // 清空缓存后仅重新解码命中的末条带
+    raster.clear_cache();
+    let stats = raster.cache_stats();
+    assert_eq!(stats.cached_chunks, 0);
+    assert_eq!(stats.cached_bytes, 0);
+    let reloaded = raster
+        .read_window(RasterWindow::new(0, 6, width, 1))
+        .expect("重新读取末条带");
+    assert_eq!(reloaded.value(0, 0, 0), Some(compressed_sample(0, 6, 0)));
+    let stats = raster.cache_stats();
+    assert_eq!(stats.misses, 4);
+    assert_eq!(stats.hits, 3);
+    assert_eq!(stats.cached_chunks, 1);
+    assert_eq!(stats.cached_bytes, 54);
+}
+
+#[test]
+fn geotiff_lzw_tiles_cross_boundary_and_cache() {
+    let dir = TempDir::new("lzw-tiles");
+    let (width, height, bands) = (10u32, 8u32, 2u16);
+    let nodata = -1.0;
+    let values = image_values(width, height, bands, |x, y, band| {
+        if x == 9 && y == 7 && band == 1 {
+            nodata
+        } else {
+            (y * 10 + x) as f64 + band as f64 * 1000.0
+        }
+    });
+    let ifd = TestIfd::tiles(width, height, bands, RasterDataType::Float32, values, 4, 4)
+        .compression(COMPRESSION_LZW)
+        .tags({
+            let mut tags = geo_tags(100.0, 200.0, 0.5, &[(1024, 1), (1025, 1), (2048, 4326)]);
+            tags.push(nodata_tag("-1"));
+            tags
+        });
+    let bytes = build_tiff(&[ifd]);
+    // 确认文件确实标记为 LZW（tag 259 = 5），而不是未压缩回退
+    assert_eq!(first_ifd_short_tag(&bytes, 259), Some(COMPRESSION_LZW));
+    let path = write_file(&dir, "lzw_tiles.tif", &bytes);
+
+    let raster = GeoTiff::open(&path).expect("打开 LZW 瓦片 GeoTIFF");
+    assert_eq!(raster.width(), width);
+    assert_eq!(raster.height(), height);
+    assert_eq!(raster.bands(), bands);
+    assert_eq!(raster.data_type(), RasterDataType::Float32);
+    assert_eq!(raster.crs(), Some("EPSG:4326"));
+    assert_eq!(raster.epsg(), Some(4326));
+    assert_eq!(raster.nodata(), Some(nodata));
+    assert_eq!(
+        raster.extent().expect("范围").to_array(),
+        [100.0, 196.0, 105.0, 200.0]
+    );
+    assert!(!raster.has_overviews());
+    let layout = raster.chunk_layout();
+    assert_eq!(layout.kind, ChunkKind::Tile);
+    assert_eq!((layout.chunk_width, layout.chunk_height), (4, 4));
+    assert_eq!((layout.chunks_across, layout.chunks_down), (3, 2));
+    assert_eq!(layout.chunk_count(), 6);
+    assert_eq!(raster.tile_size(), (4, 4));
+
+    // 跨 4 个瓦片的窗口：x 2..7、y 2..6
+    let spanning = raster
+        .read_window(RasterWindow::new(2, 2, 5, 4))
+        .expect("跨瓦片窗口");
+    assert_eq!(
+        (spanning.width, spanning.height, spanning.bands),
+        (5, 4, bands)
+    );
+    for y in 0..4u32 {
+        for x in 0..5u32 {
+            for band in 0..bands {
+                let sx = x + 2;
+                let sy = y + 2;
+                let expected = (sy * 10 + sx) as f64 + band as f64 * 1000.0;
+                assert!(
+                    approx(spanning.value(band, x, y).expect("样本"), expected),
+                    "跨瓦片 ({x},{y}) 波段 {band}"
+                );
+            }
+        }
+    }
+    // 4 个 4×4 瓦片，每瓦片 4×4×2 波段×4 字节 = 128 字节
+    let stats = raster.cache_stats();
+    assert_eq!(stats.misses, 4);
+    assert_eq!(stats.hits, 0);
+    assert_eq!(stats.cached_chunks, 4);
+    assert_eq!(stats.cached_bytes, 512);
+
+    // 重叠窗口：完全命中已解码的 4 个瓦片
+    let overlap = raster
+        .read_window(RasterWindow::new(3, 3, 2, 2))
+        .expect("重叠窗口");
+    assert_eq!((overlap.width, overlap.height), (2, 2));
+    // 窗口 (3,3,2,2) 的右下角为源像素 (4,4)：4×10+4=44
+    assert!(approx(overlap.value(1, 1, 1).expect("样本"), 44.0 + 1000.0));
+    let stats = raster.cache_stats();
+    assert_eq!(stats.misses, 4);
+    assert_eq!(stats.hits, 4);
+    assert_eq!(stats.cached_chunks, 4);
+    assert_eq!(stats.cached_bytes, 512);
+
+    // 右下角瓦片（宽 2 × 高 4，跨边界裁剪）：仅新增 1 个瓦片解码
+    let corner = raster
+        .read_window(RasterWindow::new(8, 6, 2, 2))
+        .expect("右下角窗口");
+    assert_eq!((corner.width, corner.height), (2, 2));
+    // 源像素 (8,6)、(9,6)、(8,7)、(9,7)
+    assert!(approx(corner.value(0, 0, 0).expect("样本"), 68.0));
+    assert!(approx(corner.value(0, 1, 0).expect("样本"), 69.0));
+    assert!(approx(corner.value(1, 0, 1).expect("样本"), 78.0 + 1000.0));
+    assert!(corner.is_nodata(1, 1, 1));
+    assert_eq!(corner.masked_value(1, 1, 1), None);
+    let stats = raster.cache_stats();
+    assert_eq!(stats.misses, 5);
+    assert_eq!(stats.hits, 4);
+    assert_eq!(stats.cached_chunks, 5);
+    assert_eq!(stats.cached_bytes, 512 + 2 * 4 * 2 * 4);
+
+    // 全图读取：补齐右上角瓦片，其余 5 个瓦片命中缓存
+    let full = raster
+        .read_window(RasterWindow::new(0, 0, width, height))
+        .expect("读取全图");
+    assert_eq!(
+        (full.width, full.height, full.bands),
+        (width, height, bands)
+    );
+    for y in 0..height {
+        for x in 0..width {
+            for band in 0..bands {
+                if x == 9 && y == 7 && band == 1 {
+                    assert!(full.is_nodata(band, x, y));
+                    assert_eq!(full.masked_value(band, x, y), None);
+                    assert!(approx(full.value(band, x, y).expect("样本"), nodata));
+                } else {
+                    let expected = (y * 10 + x) as f64 + band as f64 * 1000.0;
+                    assert!(
+                        approx(full.value(band, x, y).expect("样本"), expected),
+                        "全图 ({x},{y}) 波段 {band}"
+                    );
+                }
+            }
+        }
+    }
+    let stats = raster.cache_stats();
+    assert_eq!(stats.misses, 6);
+    assert_eq!(stats.hits, 9);
+    assert_eq!(stats.cached_chunks, 6);
+    assert_eq!(stats.cached_bytes, 640);
 }
