@@ -12,6 +12,7 @@
 
 pub mod command;
 pub mod open;
+pub mod selection;
 pub mod session;
 pub mod undo;
 
@@ -21,6 +22,10 @@ pub use command::{
     ParamKind, ParamSchema, Progress, ProgressCallback, ProgressReporter,
 };
 pub use open::{OpenedLayer, SUPPORTED_EXTENSIONS, open_data};
+pub use selection::{
+    SelectionIndex, SelectionMode, SelectionSet, SelectionShape, select_by_attributes,
+    select_by_geometry, select_by_location, select_by_position,
+};
 pub use session::{
     EngineEvent, LayerEntry, LayerId, Project, Selection, Session, StateSnapshot, ViewState,
 };
