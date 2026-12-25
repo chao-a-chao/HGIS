@@ -70,7 +70,7 @@ impl PointSymbol {
     }
 
     /// 屏幕外扩（半径 + 1px AA）。
-    fn pad(&self) -> f32 {
+    pub(crate) fn pad(&self) -> f32 {
         self.size * 0.5 + 1.0
     }
 }
@@ -110,7 +110,7 @@ impl LineSymbol {
     }
 
     /// 屏幕外扩（半宽 + 1px AA）。
-    fn pad(&self) -> f32 {
+    pub(crate) fn pad(&self) -> f32 {
         self.width * 0.5 + 1.0
     }
 }
@@ -136,7 +136,7 @@ impl PolygonSymbol {
     }
 
     /// 屏幕外扩（1px AA）。
-    fn pad(&self) -> f32 {
+    pub(crate) fn pad(&self) -> f32 {
         1.0
     }
 }
@@ -163,7 +163,7 @@ impl LayerSymbol {
     }
 
     /// 对应的图元类别。
-    fn kind(&self) -> PrimitiveKind {
+    pub(crate) fn kind(&self) -> PrimitiveKind {
         match self {
             Self::Point(_) => PrimitiveKind::Point,
             Self::Line(_) => PrimitiveKind::Line,
@@ -172,7 +172,7 @@ impl LayerSymbol {
     }
 
     /// 屏幕外扩（像素）。
-    fn pad(&self) -> f32 {
+    pub(crate) fn pad(&self) -> f32 {
         match self {
             Self::Point(symbol) => symbol.pad(),
             Self::Line(symbol) => symbol.pad(),
@@ -183,14 +183,14 @@ impl LayerSymbol {
 
 /// 图元类别（与渲染管线对应），`rank` 为管线绘制顺序（面 → 线 → 点）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PrimitiveKind {
+pub(crate) enum PrimitiveKind {
     Polygon,
     Line,
     Point,
 }
 
 impl PrimitiveKind {
-    fn rank(self) -> u8 {
+    pub(crate) fn rank(self) -> u8 {
         match self {
             Self::Polygon => 0,
             Self::Line => 1,
@@ -426,7 +426,13 @@ fn compile_point(
     if !clip.contains(point) {
         return Ok(PartOutcome::Culled);
     }
-    scene.push_point(PointInstance::new(point, symbol.size, symbol.color)?)?;
+    // 符号已在 `compile_layer` 校验，坐标由 `project_coord` 保证有限；批量路径跳过逐点校验。
+    scene.push_point_unchecked(PointInstance {
+        color: symbol.color,
+        position: point,
+        size: symbol.size,
+        rotation: 0.0,
+    });
     Ok(PartOutcome::Compiled)
 }
 
@@ -449,7 +455,8 @@ fn compile_line(
     if !clip.intersects_bbox(bbox) {
         return Ok(PartOutcome::Culled);
     }
-    scene.push_line(points, style)?;
+    // 样式已在 `compile_layer` 校验，坐标由 `project_line` 保证有限；批量路径跳过逐条校验。
+    scene.push_line_unchecked(points, style);
     Ok(PartOutcome::Compiled)
 }
 
@@ -618,7 +625,7 @@ pub struct PrimitiveCounts {
 }
 
 impl PrimitiveCounts {
-    fn from_counts(counts: (u32, u32, u32, u32, u32)) -> Self {
+    pub(crate) fn from_counts(counts: (u32, u32, u32, u32, u32)) -> Self {
         Self {
             polygon_vertices: counts.0,
             round_joins: counts.1,
@@ -647,7 +654,7 @@ impl PrimitiveCounts {
         self.polygon_vertices + self.round_joins + self.joins + self.segments + self.points
     }
 
-    fn add(&mut self, other: &Self) {
+    pub(crate) fn add(&mut self, other: &Self) {
         self.polygon_vertices += other.polygon_vertices;
         self.round_joins += other.round_joins;
         self.joins += other.joins;
@@ -682,12 +689,26 @@ pub struct SceneStats {
 /// 编译后的绘制批次：一个已上传 GPU 的图元集合 + 它包含的图层与图元统计。
 #[derive(Debug)]
 pub struct SceneBatch {
+    // 字段在模块外只读访问（LOD 合成批次时构造）
     prepared: PreparedPrimitives,
     layer_ids: Vec<LayerId>,
     counts: PrimitiveCounts,
 }
 
 impl SceneBatch {
+    /// 由已准备的图元与统计构造批次（LOD 合成场景使用）。
+    pub(crate) fn new(
+        prepared: PreparedPrimitives,
+        layer_ids: Vec<LayerId>,
+        counts: PrimitiveCounts,
+    ) -> Self {
+        Self {
+            prepared,
+            layer_ids,
+            counts,
+        }
+    }
+
     /// 已上传 GPU 的图元批次。
     pub fn prepared(&self) -> &PreparedPrimitives {
         &self.prepared
@@ -717,6 +738,14 @@ pub struct CompiledScene {
 }
 
 impl CompiledScene {
+    /// 空场景（无批次、零统计）。
+    pub fn empty() -> Self {
+        Self {
+            batches: Vec::new(),
+            stats: SceneStats::default(),
+        }
+    }
+
     /// 是否没有任何可绘制批次。
     pub fn is_empty(&self) -> bool {
         self.batches.is_empty()
@@ -876,6 +905,35 @@ impl SceneCompiler {
         if let Some(batch) = current.take() {
             flush_batch(batch, device, &mut batches, &mut stats)?;
         }
+        stats.batches = batches.len();
+        Ok(CompiledScene { batches, stats })
+    }
+
+    /// 把已构建的屏幕空间图元场景直接编译为单批次场景（上传 GPU；空场景返回空结果）。
+    ///
+    /// 供 LOD 瓦片复用：瓦片几何已裁剪/简化/投影，这里只做图元校验、GPU 缓冲准备与统计汇总。
+    pub fn compile_primitive_scene(
+        &self,
+        device: &wgpu::Device,
+        scene: &PrimitiveScene,
+        layer_id: LayerId,
+    ) -> Result<CompiledScene> {
+        let mut stats = SceneStats {
+            layers: 1,
+            visible_layers: 1,
+            ..SceneStats::default()
+        };
+        let mut batches = Vec::new();
+        flush_batch(
+            PendingBatch {
+                last_kind: PrimitiveKind::Point,
+                scene: scene.clone(),
+                layer_ids: vec![layer_id],
+            },
+            device,
+            &mut batches,
+            &mut stats,
+        )?;
         stats.batches = batches.len();
         Ok(CompiledScene { batches, stats })
     }
