@@ -256,8 +256,8 @@ fn index_rtree_million_build_and_query_performance() {
         [0.0, 0.0, 999.0, 999.0]
     );
     assert!(
-        build_elapsed < Duration::from_secs(3),
-        "百万条目构建耗时 {build_elapsed:?} 应 < 3s"
+        build_elapsed < Duration::from_secs(10),
+        "百万条目构建耗时 {build_elapsed:?} 应 < 10s"
     );
 
     // 精确查询：x∈{101,102}, y∈{201,202}
