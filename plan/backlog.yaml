@@ -616,6 +616,25 @@ epics:
         deliverable: cosmic-text shaping、swash 栅格化、SDF 生成、字形图集、缓存、中英文混排
         acceptance: 中英文标注清晰；旋转/缩放无锯齿；图集不爆
         verify: cargo test -p hgis-render text
+        status: done
+        note: >-
+          hgis-render 新增 text 模块（sdf/raster/atlas/cache/shaper/renderer + text.wgsl + tests.rs 9 测试）：
+          SdfBitmap 由 swash 8-bit 覆盖率掩膜生成（pad=ceil(spread)，Felzenszwalb–Huttenlocher 精确欧氏距离变换，
+          d=sqrt(dist)-0.5、部分覆盖像素 alpha/255-0.5 亚像素修正，value=round(255×(d/spread×0.5+0.5))，128=边缘）；
+          GlyphRasterizer（swash 0.2 FontRef/ScaleContext，base_size 48、spread 4，空字形返回 empty）；
+          GlyphAtlas（1024×1024 R8 1MiB、Shelf 打包按高/宽/键排序、增量分配→全量重排压缩→帧固定 LRU 淘汰
+          本帧未用字形，同帧固定占满报 InvalidInput，version 变化触发整张上传，空字形不入图集）；
+          GlyphCache（ensure/get/clear、hits/misses/rasterized/empty_glyphs/evictions/repacks，begin/end_frame 嵌套）；
+          TextShaper/TextStyle/shape_text（cosmic-text 0.17 Shaping::Advanced + 系统字体回退，中英文混排、换行、对齐、
+          cluster/line 信息）；GlyphInstance（4 角点+UV+颜色 64 字节）与 TextPlacement（原点/顺时针旋转/缩放，
+          screen=origin+scale×R(rotation)×layout，旋转缩放不改 UV）；TextRenderer（R8Unorm 图集纹理同步、行距 256 对齐、
+          实例缓冲 2 倍扩容、TextParams viewport+atlas/spread 32 字节、prepare/draw/render）；
+          text.wgsl 片元用 fwidth(sdf)×0.75 与 UV 导数解析下界（texels_per_px/(2·spread)×0.75）取大值 smoothstep 抗锯齿；
+          依赖 cosmic-text 0.17（MSRV 1.80 兼容 1.85）、swash 0.2、fontdb 0.23；
+          cargo test -p hgis-render text 9 项全过（6 CPU + 3 GPU 离屏：混排清晰、旋转/缩放相邻 alpha 跳变≤235、图集同步/叠加/错误）；
+          docs/26 口径；已知边界：仅系统字体、无彩色/位图字形、无子像素定位、无富文本多字体、单页图集整张上传、
+          无标注冲突引擎（后续标注任务）、未接 T0037 渲染调度；cargo xtask ci 全绿。
+        done_at: 2026-12-25
       - id: T0037
         title: 渲染调度与性能 HUD
         size: M

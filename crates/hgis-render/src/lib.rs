@@ -8,6 +8,9 @@
 //! - [`camera`]：地图相机（平移/缩放/旋转、坐标变换、origin rebasing、视口范围与比例尺）；
 //! - [`primitives`]：基础图元绘制（实例化点、GPU 线扩展、earcut 面带洞、解析 AA）；
 //! - [`scene`]：场景编译（图层 → 符号 → 绘制批次，可见性/范围过滤、批次合并与编译缓存）。
+//! - [`lod`]：LOD 四叉树几何瓦片（划分/裁剪/简化、后台构建、父子回退、LRU 与磁盘缓存）；
+//! - [`raster`]：栅格渲染（瓦片纹理上传与 mipmap、拉伸 LUT、波段组合占位、按需加载与缓存预算）；
+//! - [`text`]：文字 SDF 图集（cosmic-text 整形、swash 光栅化、SDF 生成、字形图集缓存与旋转/缩放渲染）。
 
 pub mod camera;
 pub mod canvas;
@@ -16,6 +19,7 @@ pub mod primitives;
 pub mod raster;
 pub mod scene;
 pub mod stats;
+pub mod text;
 
 pub use camera::{Camera, MAX_SCALE, METERS_PER_INCH, MIN_SCALE};
 pub use canvas::{
@@ -28,6 +32,10 @@ pub use scene::{
     SceneCompiler, SceneStats,
 };
 pub use stats::{FPS_WINDOW, FpsMeter, FrameStats, FrameTiming};
+pub use text::{
+    GlyphAtlas, GlyphCache, GlyphKey, TextLayout, TextPlacement, TextRenderer, TextShaper,
+    TextStyle,
+};
 
 /// 本 crate 在分层架构中的层级（L3）。
 pub const LAYER: u8 = 3;

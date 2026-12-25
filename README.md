@@ -42,6 +42,7 @@
 | [docs/23-引擎桥接与状态Store口径.md](docs/23-引擎桥接与状态Store口径.md) | 引擎 FFI 桥接（Engine/事件回调/DTO）、Swift 类型封装、@Observable 状态 Store、事件投影与命令调用辅助（T0043） |
 | [docs/24-LOD四叉树几何瓦片口径.md](docs/24-LOD四叉树几何瓦片口径.md) | LOD 四叉树几何瓦片：瓦片划分/裁剪/简化、后台构建、父子回退、LRU 与磁盘缓存（T0034） |
 | [docs/25-栅格渲染口径.md](docs/25-栅格渲染口径.md) | 栅格渲染：瓦片纹理上传与 mipmap、拉伸 LUT、波段组合占位、按需加载与缓存预算（T0035） |
+| [docs/26-文字SDF图集口径.md](docs/26-文字SDF图集口径.md) | 文字 SDF 图集：cosmic-text 整形、swash 光栅化、SDF 生成、图集打包/LRU、中英文混排与旋转缩放抗锯齿（T0036） |
 | [plan/backlog.yaml](plan/backlog.yaml) | 机器可读任务清单（唯一事实来源，含 deliverable / acceptance / verify / deps / status） |
 | [plan/progress.md](plan/progress.md) | 进度看板（由 `ruby plan/tools/plan.rb board` 生成） |
 | [plan/automation-prompt.md](plan/automation-prompt.md) | 定时任务提示词与细化模式说明 |
