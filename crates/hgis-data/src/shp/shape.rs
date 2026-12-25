@@ -894,6 +894,59 @@ fn parse_multipoint(
     }
 }
 
+fn orient(a: Coord, b: Coord, c: Coord) -> f64 {
+    (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+}
+
+fn on_segment(a: Coord, b: Coord, point: Coord) -> bool {
+    point.x >= a.x.min(b.x)
+        && point.x <= a.x.max(b.x)
+        && point.y >= a.y.min(b.y)
+        && point.y <= a.y.max(b.y)
+}
+
+fn segments_intersect(a: Coord, b: Coord, c: Coord, d: Coord) -> bool {
+    let o1 = orient(a, b, c);
+    let o2 = orient(a, b, d);
+    let o3 = orient(c, d, a);
+    let o4 = orient(c, d, b);
+    let straddles = (o1 > 0.0 && o2 < 0.0) || (o1 < 0.0 && o2 > 0.0);
+    if straddles && ((o3 > 0.0 && o4 < 0.0) || (o3 < 0.0 && o4 > 0.0)) {
+        return true;
+    }
+    (o1 == 0.0 && on_segment(a, b, c))
+        || (o2 == 0.0 && on_segment(a, b, d))
+        || (o3 == 0.0 && on_segment(c, d, a))
+        || (o4 == 0.0 && on_segment(c, d, b))
+}
+
+/// 检测已闭合环是否存在自相交或非相邻边接触（相邻边共享端点不算）。
+fn ring_self_intersects(ring: &[Coord]) -> bool {
+    let edge_count = ring.len().saturating_sub(1);
+    if edge_count < 4 {
+        return false;
+    }
+    for i in 0..edge_count {
+        let (a, b) = (ring[i], ring[i + 1]);
+        if a == b {
+            continue;
+        }
+        for j in (i + 2)..edge_count {
+            if i == 0 && j + 1 == edge_count {
+                continue;
+            }
+            let (c, d) = (ring[j], ring[j + 1]);
+            if c == d {
+                continue;
+            }
+            if segments_intersect(a, b, c, d) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn signed_area(ring: &[Coord]) -> f64 {
     if ring.len() < 3 {
         return 0.0;
@@ -937,6 +990,7 @@ fn build_polygons(
 ) -> Geometry {
     let mut rings: Vec<Vec<Coord>> = Vec::with_capacity(raw_rings.len());
     let mut repaired = false;
+    let mut self_intersecting = false;
     for mut ring in raw_rings {
         if ring.is_empty() {
             repaired = true;
@@ -947,6 +1001,7 @@ fn build_polygons(
             ring.push(first);
             repaired = true;
         }
+        self_intersecting |= ring_self_intersects(&ring);
         rings.push(ring);
     }
     if repaired {
@@ -954,6 +1009,13 @@ fn build_polygons(
             LossKind::GeometryRepair,
             record_index,
             format!("记录 {record_index} 的环未闭合或为空，已修复"),
+        ));
+    }
+    if self_intersecting {
+        notices.push(LossNotice::with_record(
+            LossKind::GeometryRepair,
+            record_index,
+            format!("记录 {record_index} 的多边形环存在自相交，已标记并保留原始环"),
         ));
     }
     if rings.is_empty() {

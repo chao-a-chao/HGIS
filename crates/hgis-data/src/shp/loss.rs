@@ -25,7 +25,7 @@ pub enum LossKind {
     InvalidRecordHeader,
     /// 几何内容非法（计数越界、非有限坐标等）。
     InvalidGeometry,
-    /// 几何经过修复（闭合环、裁剪分片偏移、归属洞环等）。
+    /// 几何经过修复，或检测到可容错保留的拓扑问题（闭合环、裁剪分片偏移、归属洞环、自相交环等）。
     GeometryRepair,
     /// 不支持的几何类型（如 MultiPatch）。
     UnsupportedShapeType,
