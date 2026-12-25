@@ -19,7 +19,7 @@ use hgis_data::RasterWindow;
 use super::RasterStyle;
 use super::renderer::{LayerGpu, RasterRenderer, TileVertex};
 use super::source::{RasterLevel, RasterTileSource};
-use super::stretch::{ColorRamp, Stretch, ValueRange};
+use super::stretch::{ColorRamp, Stretch, StretchLut, ValueRange};
 use super::tile::{BandCombination, RasterTileKey, TileImage, TileImageLru};
 use crate::camera::Camera;
 use crate::scene::LayerId;
@@ -220,13 +220,14 @@ pub struct RasterStats {
 }
 
 /// 样式变化检测键：影响瓦片纹理内容的字段（波段/值域/数据版本）与只影响 LUT 的字段
-/// （拉伸/色带）分开判断；不透明度与过滤方式不在此列。
+/// （拉伸/色带/颜色表）分开判断；不透明度与过滤方式不在此列。
 #[derive(Debug, Clone, PartialEq)]
 struct StyleKey {
     bands: BandCombination,
     value_range: ValueRange,
     stretch: Stretch,
     ramp: ColorRamp,
+    color_table: Option<StretchLut>,
     data_version: u64,
 }
 
@@ -237,6 +238,7 @@ impl StyleKey {
             value_range: layer.style.value_range,
             stretch: layer.style.stretch,
             ramp: layer.style.ramp.clone(),
+            color_table: layer.style.color_table.clone(),
             data_version: layer.data_version,
         }
     }
@@ -248,9 +250,11 @@ impl StyleKey {
             || self.data_version != other.data_version
     }
 
-    /// 是否只影响 LUT（拉伸/色带变化）。
+    /// 是否只影响 LUT（拉伸/色带/颜色表变化）。
     fn affects_lut(&self, other: &Self) -> bool {
-        self.stretch != other.stretch || self.ramp != other.ramp
+        self.stretch != other.stretch
+            || self.ramp != other.ramp
+            || self.color_table != other.color_table
     }
 }
 

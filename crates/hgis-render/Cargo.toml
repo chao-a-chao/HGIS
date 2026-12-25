@@ -12,6 +12,7 @@ hgis-data.workspace = true
 hgis-map.workspace = true
 wgpu = { version = "26", default-features = false, features = ["metal", "std", "wgsl", "parking_lot"] }
 bytemuck.workspace = true
+serde.workspace = true
 earcutr.workspace = true
 cosmic-text.workspace = true
 swash.workspace = true
@@ -19,6 +20,7 @@ fontdb.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
+serde_json.workspace = true
 
 [[bench]]
 name = "primitives"
