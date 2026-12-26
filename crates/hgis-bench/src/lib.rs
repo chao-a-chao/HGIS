@@ -5,7 +5,11 @@
 //! - [`scenario`]：用 LOD 管理器在 1080p 下模拟平移/缩放帧，采集逐帧耗时；
 //! - [`report`]：结构化 JSON + Markdown 报告（固定配置、种子、校验和与判定阈值）；
 //! - [`memory`]：跨平台读取进程常驻内存（RSS）与 CPU 型号（用于报告环境信息）。
+//!
+//! T0061 500MB GeoPackage 打开基准口径见 `docs/36-GeoPackage打开基准口径.md`：
+//! - [`gpkg`]：确定性 500MB GeoPackage 合成、打开/首屏/属性分页耗时与 UI 心跳测量。
 
+pub mod gpkg;
 pub mod memory;
 pub mod report;
 pub mod scenario;
@@ -36,6 +40,8 @@ pub enum BenchError {
     },
     /// 渲染/引擎错误。
     Engine(String),
+    /// 数据层（GeoPackage 读写/扫描）错误。
+    Data(String),
     /// GPU 初始化失败。
     Gpu(String),
 }
@@ -46,6 +52,7 @@ impl fmt::Display for BenchError {
             Self::Config(message) => write!(f, "配置错误：{message}"),
             Self::Io { path, source } => write!(f, "读写 {} 失败：{source}", path.display()),
             Self::Engine(message) => write!(f, "引擎错误：{message}"),
+            Self::Data(message) => write!(f, "数据错误：{message}"),
             Self::Gpu(message) => write!(f, "GPU 错误：{message}"),
         }
     }

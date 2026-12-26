@@ -9,7 +9,9 @@ publish = false
 [dependencies]
 hgis-core.workspace = true
 hgis-geom.workspace = true
+hgis-data.workspace = true
 hgis-render.workspace = true
+rusqlite = { version = "0.37", features = ["bundled"] }
 serde.workspace = true
 serde_json.workspace = true
 wgpu = { version = "26", default-features = false, features = ["metal", "std"] }

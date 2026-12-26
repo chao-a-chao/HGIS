@@ -2,14 +2,20 @@
 //!
 //! 用法：
 //! - hgis-bench p0 [--out PATH] [--seed N] [--points N] [--polygons N] [--vertices N]
+//! - hgis-bench gpkg [--out PATH] [--dataset-dir DIR] [--seed N] [--features N] [--text-bytes N] [--min-size-mb N] [--page-size N] [--pages N]
 //! - hgis-bench generate [--out DIR] [--seed N] [--points N] [--polygons N] [--vertices N]
 //!
-//! 退出码：0 表示命令成功且（p0）平移/缩放均达标；1 表示失败或未达标。
+//! 退出码：0 表示命令成功且（p0/gpkg）达标；1 表示失败或未达标。
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
+use hgis_bench::gpkg::{
+    DEFAULT_GPKG_EXTENT, DEFAULT_GPKG_FEATURE_COUNT, DEFAULT_GPKG_SEED, DEFAULT_GPKG_TEXT_BYTES,
+    GPKG_DEFAULT_DATASET_DIR, GPKG_DEFAULT_REPORT_PATH, GpkgBenchConfig, GpkgDatasetConfig,
+    run_gpkg_bench,
+};
 use hgis_bench::scenario::{
     DEFAULT_MEASURED_ROUNDS, DEFAULT_PAN_FRAMES, DEFAULT_WARMUP_ROUNDS, DEFAULT_ZOOM_FRAMES,
 };
@@ -39,14 +45,24 @@ fn print_usage() {
          \x20  默认生成 100 万点 + 100 万面（各 5 边、1920×1080、固定种子）数据集，\n\
          \x20  对 100 万点图层运行平移/缩放基准并写出 JSON 与同名 Markdown 报告\n\
          \x20  （默认 {DEFAULT_REPORT_PATH}）；面数据集参与校验和与内存统计。\n\
+         \x20 hgis-bench gpkg [--out PATH] [--dataset-dir DIR] [--seed N] [--features N]\n\
+         \x20   [--text-bytes N] [--min-size-mb N] [--page-size N] [--pages N]\n\
+         \x20  生成/复用 500MB 级 GeoPackage，测量打开、首屏（< 2s）与属性分页耗时，\n\
+         \x20  并测量 UI 心跳最大停顿，写出 JSON 与同名 Markdown 报告（默认 {GPKG_DEFAULT_REPORT_PATH}）。\n\
          \x20 hgis-bench generate [--out DIR] [--seed N] [--points N] [--polygons N] [--vertices N]\n\
          \x20  写出 points.csv、polygons.ndjson 与 metadata.json（默认 {DEFAULT_DATASET_DIR}）。\n\
          \n选项:\n\
-         \x20 --seed N       随机种子（十进制或 0x 十六进制，默认 {DEFAULT_SEED:#x}）\n\
-         \x20 --points N     点要素数量（默认 {DEFAULT_POINT_COUNT}）\n\
-         \x20 --polygons N   面要素数量（默认 {DEFAULT_POLYGON_COUNT}）\n\
-         \x20 --vertices N   单个面外环顶点数（3..=64，默认 {DEFAULT_POLYGON_VERTICES}）\n\
-         \x20 -h, --help     显示本帮助"
+         \x20 --seed N        随机种子（十进制或 0x 十六进制，默认 p0 {DEFAULT_SEED:#x}，gpkg {DEFAULT_GPKG_SEED:#x}）\n\
+         \x20 --points N      点要素数量（默认 {DEFAULT_POINT_COUNT}）\n\
+         \x20 --polygons N    面要素数量（默认 {DEFAULT_POLYGON_COUNT}）\n\
+         \x20 --vertices N    单个面外环顶点数（3..=64，默认 {DEFAULT_POLYGON_VERTICES}）\n\
+         \x20 --features N    gpkg 要素数量（默认 {DEFAULT_GPKG_FEATURE_COUNT}）\n\
+         \x20 --text-bytes N  gpkg 描述文本字节数（默认 {DEFAULT_GPKG_TEXT_BYTES}）\n\
+         \x20 --dataset-dir D gpkg 数据集目录（默认 {GPKG_DEFAULT_DATASET_DIR}）\n\
+         \x20 --min-size-mb N gpkg 数据集大小目标（MiB，默认 500）\n\
+         \x20 --page-size N   gpkg 属性分页页大小（默认 200）\n\
+         \x20 --pages N       gpkg 属性分页页数（默认 10）\n\
+         \x20 -h, --help      显示本帮助"
     );
 }
 
@@ -213,6 +229,163 @@ fn cmd_p0(args: &[String]) -> Result<bool, String> {
     Ok(report.meets_target)
 }
 
+/// gpkg 子命令参数。
+struct GpkgOptions {
+    out: PathBuf,
+    dataset_dir: PathBuf,
+    seed: u64,
+    features: usize,
+    text_bytes: usize,
+    min_size_mb: u64,
+    page_size: usize,
+    pages: usize,
+}
+
+fn parse_gpkg_options(args: &[String]) -> Result<GpkgOptions, String> {
+    let mut options = GpkgOptions {
+        out: PathBuf::from(GPKG_DEFAULT_REPORT_PATH),
+        dataset_dir: PathBuf::from(GPKG_DEFAULT_DATASET_DIR),
+        seed: DEFAULT_GPKG_SEED,
+        features: DEFAULT_GPKG_FEATURE_COUNT,
+        text_bytes: DEFAULT_GPKG_TEXT_BYTES,
+        min_size_mb: 500,
+        page_size: 200,
+        pages: 10,
+    };
+    let mut index = 0usize;
+    while index < args.len() {
+        let arg = args[index].as_str();
+        let (flag, inline_value) = match arg.split_once('=') {
+            Some((flag, value)) => (flag, Some(value)),
+            None => (arg, None),
+        };
+        let mut take_value = |flag: &str| -> Result<String, String> {
+            if let Some(value) = inline_value {
+                return Ok(value.to_string());
+            }
+            index += 1;
+            args.get(index)
+                .cloned()
+                .ok_or_else(|| format!("{flag} 缺少参数值"))
+        };
+        match flag {
+            "--out" => options.out = PathBuf::from(take_value(flag)?),
+            "--dataset-dir" => options.dataset_dir = PathBuf::from(take_value(flag)?),
+            "--seed" => options.seed = parse_u64(&take_value(flag)?, flag)?,
+            "--features" => options.features = parse_usize(&take_value(flag)?, flag)?,
+            "--text-bytes" => options.text_bytes = parse_usize(&take_value(flag)?, flag)?,
+            "--min-size-mb" => options.min_size_mb = parse_u64(&take_value(flag)?, flag)?,
+            "--page-size" => options.page_size = parse_usize(&take_value(flag)?, flag)?,
+            "--pages" => options.pages = parse_usize(&take_value(flag)?, flag)?,
+            "-h" | "--help" => return Err(String::new()),
+            other => return Err(format!("未知参数：{other}")),
+        }
+        index += 1;
+    }
+    Ok(options)
+}
+
+fn cmd_gpkg(args: &[String]) -> Result<bool, String> {
+    let options = parse_gpkg_options(args)?;
+    let config = GpkgBenchConfig {
+        dataset: GpkgDatasetConfig {
+            seed: options.seed,
+            feature_count: options.features,
+            text_bytes: options.text_bytes,
+            extent: DEFAULT_GPKG_EXTENT,
+        },
+        dataset_dir: options.dataset_dir,
+        min_size_bytes: options.min_size_mb.saturating_mul(1024 * 1024),
+        pagination_page_size: options.page_size,
+        pagination_pages: options.pages,
+        ..GpkgBenchConfig::default()
+    };
+    config.validate().map_err(|error| error.to_string())?;
+
+    println!(
+        "GeoPackage 基准：seed={:#x} 要素={} 文本={}B 数据集目录={}",
+        config.dataset.seed,
+        config.dataset.feature_count,
+        config.dataset.text_bytes,
+        config.dataset_dir.display()
+    );
+    let started = Instant::now();
+    let report = run_gpkg_bench(&config).map_err(|error| error.to_string())?;
+    let (json_path, md_path) = report
+        .write(&options.out)
+        .map_err(|error| error.to_string())?;
+
+    println!(
+        "数据集：{:.1} MiB（目标 ≥ {:.1} MiB），要素 {}，校验和 {}，{}",
+        report.dataset.size_bytes as f64 / (1024.0 * 1024.0),
+        report.dataset.min_size_bytes as f64 / (1024.0 * 1024.0),
+        report.dataset.feature_count,
+        report.dataset.checksum,
+        if report.dataset.reused {
+            "复用已有文件".to_string()
+        } else {
+            format!(
+                "新生成 {:.1}ms",
+                report.dataset.generation_ms.unwrap_or_default()
+            )
+        }
+    );
+    println!(
+        "打开：{} 轮，冷启动 {:.2}ms，P50 {:.2}ms，P95 {:.2}ms（图层 {}）",
+        report.open.rounds,
+        report.open.cold_ms,
+        report.open.stats.p50_ms,
+        report.open.stats.p95_ms,
+        report.open.layer_count
+    );
+    println!(
+        "首屏：{} 轮，平均 {:.2}ms，P95 {:.2}ms，返回 {} 要素（阈值 < {:.0}ms）→ {}",
+        report.first_screen.rounds,
+        report.first_screen.stats.mean_ms,
+        report.first_screen.stats.p95_ms,
+        report.first_screen.features_returned,
+        report.first_screen.budget_ms,
+        if report.first_screen.meets_target {
+            "通过"
+        } else {
+            "未通过"
+        }
+    );
+    println!(
+        "属性分页：{} 页 × {} 行（实际 {} 行），平均 {:.2}ms，P95 {:.2}ms，最大 {:.2}ms",
+        report.attribute_pagination.pages,
+        report.attribute_pagination.page_size,
+        report.attribute_pagination.rows,
+        report.attribute_pagination.stats.mean_ms,
+        report.attribute_pagination.stats.p95_ms,
+        report.attribute_pagination.stats.max_ms
+    );
+    println!(
+        "UI 心跳：{} 次（间隔 {:.1}ms），最大停顿 {:.2}ms（预算 {:.0}ms）→ {}",
+        report.ui_blocking.ticks,
+        report.ui_blocking.heartbeat_interval_ms,
+        report.ui_blocking.max_stall_ms,
+        report.ui_blocking.budget_ms,
+        if report.ui_blocking.blocked {
+            "阻塞"
+        } else {
+            "无阻塞"
+        }
+    );
+    println!(
+        "结论：{}（数据集大小、首屏 < 2s 与 UI 无阻塞均需达标）",
+        if report.meets_target {
+            "达标"
+        } else {
+            "未达标"
+        }
+    );
+    println!("耗时：{:.1}s", started.elapsed().as_secs_f64());
+    println!("JSON 报告：{}", json_path.display());
+    println!("Markdown 报告：{}", md_path.display());
+    Ok(report.meets_target)
+}
+
 fn cmd_generate(args: &[String]) -> Result<bool, String> {
     let options = parse_options(args, DEFAULT_DATASET_DIR)?;
     let config = synth_config(&options);
@@ -242,6 +415,7 @@ fn run(args: &[String]) -> Result<bool, String> {
     };
     match subcommand {
         "p0" => cmd_p0(&args[1..]),
+        "gpkg" => cmd_gpkg(&args[1..]),
         "generate" => cmd_generate(&args[1..]),
         "help" | "-h" | "--help" => {
             print_usage();

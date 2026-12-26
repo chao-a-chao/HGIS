@@ -378,10 +378,11 @@ fn collect_bench_summary() -> Result<PathBuf, String> {
 }
 
 fn cmd_bench(args: &[String]) -> ExitCode {
-    if args.first().map(String::as_str) == Some("p0") {
-        let mut run_args: Vec<&str> = vec!["run", "--release", "-p", "hgis-bench", "--", "p0"];
+    if let Some(mode @ ("p0" | "gpkg")) = args.first().map(String::as_str) {
+        let mut run_args: Vec<&str> = vec!["run", "--release", "-p", "hgis-bench", "--", mode];
         run_args.extend(args[1..].iter().map(String::as_str));
-        return if run_inherit("bench p0", "cargo", &run_args) {
+        let label = format!("bench {mode}");
+        return if run_inherit(&label, "cargo", &run_args) {
             ExitCode::SUCCESS
         } else {
             ExitCode::FAILURE
@@ -389,7 +390,7 @@ fn cmd_bench(args: &[String]) -> ExitCode {
     }
     if !args.is_empty() {
         eprintln!(
-            "bench: 未知子命令：{}（支持 bench 或 bench p0）",
+            "bench: 未知子命令：{}（支持 bench、bench p0 或 bench gpkg）",
             args.join(" ")
         );
         return ExitCode::FAILURE;
@@ -575,7 +576,7 @@ fn cmd_gen_bindings(args: &[String]) -> ExitCode {
 
 fn print_help() {
     println!(
-        "HGIS xtask\n\n用法: cargo xtask <command>\n\n命令:\n  ci                       fmt + clippy + test + layering + bench-compile + deny\n  layering                 检查 crate 依赖方向（L0–L6）\n  changed                  列出工作区改动涉及的 crate\n  bench [p0]              运行全部基准并产出 target/bench-results/summary.json；bench p0 运行百万要素基准并写出 p0-report.json/.md\n  gen-bindings [--release] 生成 UniFFI Swift 绑定并准备链接用静态库"
+        "HGIS xtask\n\n用法: cargo xtask <command>\n\n命令:\n  ci                       fmt + clippy + test + layering + bench-compile + deny\n  layering                 检查 crate 依赖方向（L0–L6）\n  changed                  列出工作区改动涉及的 crate\n  bench [p0|gpkg]         运行全部基准并产出 target/bench-results/summary.json；bench p0 运行百万要素基准（p0-report.json/.md）；bench gpkg 运行 500MB GeoPackage 打开基准（gpkg-report.json/.md）\n  gen-bindings [--release] 生成 UniFFI Swift 绑定并准备链接用静态库"
     );
 }
 
