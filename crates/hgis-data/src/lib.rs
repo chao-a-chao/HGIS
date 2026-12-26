@@ -45,7 +45,8 @@ pub use raster::{
     Resampling, TileCacheStats,
 };
 pub use table::{
-    DEFAULT_PAGE_SIZE, MAX_SORT_CACHE, SortKey, Table, TablePage, TableQuery, TableRow,
+    Aggregate, DEFAULT_PAGE_SIZE, JoinField, JoinMode, JoinStatus, JoinedTable, MAX_SORT_CACHE,
+    SortKey, Table, TablePage, TableQuery, TableRow,
 };
 pub use where_clause::{
     BinaryOp, CompiledWhere, Expr, Function, Span, SqlBool, UnaryOp, WhereClause, WhereClauseError,
