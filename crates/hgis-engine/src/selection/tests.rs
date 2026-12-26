@@ -766,3 +766,54 @@ fn million_features_by_position_select_under_one_second() {
     assert_eq!(hit.ids(), &[(500 * SIDE + 500) as u64]);
     assert!(elapsed.as_secs_f64() < 1.0, "百万要素点选耗时 {elapsed:?}");
 }
+
+/// 工程快照及独立选择数据段均保留活动图层和跨层计数，非法引用不能部分写回。
+#[test]
+fn highlight_project_selection_roundtrip() {
+    let mut session = Session::new(Project::new("测试").unwrap()).unwrap();
+    let a = session.add_layer("甲").unwrap();
+    let b = session.add_layer("乙").unwrap();
+    session
+        .set_selection(Some(b), BTreeMap::from([(a, vec![2, 0, 2]), (b, vec![0])]))
+        .unwrap();
+    let saved = session.selection_json().unwrap();
+    let snapshot = serde_json::to_vec(&session.snapshot()).unwrap();
+    let restored = Session::from_snapshot(&serde_json::from_slice(&snapshot).unwrap()).unwrap();
+    assert_eq!(restored.selection().feature_count(), 3);
+    session.set_selection(None, BTreeMap::new()).unwrap();
+    session.restore_selection_json(&saved).unwrap();
+    assert_eq!(session.selection(), restored.selection());
+    assert!(
+        session
+            .restore_selection_json(br#"{"active_layer":null,"selected":{"999":[0]}}"#)
+            .is_err()
+    );
+    assert_eq!(session.selection(), restored.selection());
+}
+
+/// 导出按源行顺序保留属性和坐标系，空选择与失效行号分别返回空集合与错误。
+#[test]
+fn highlight_export_selected_features() {
+    let data = attribute_collection().with_crs("EPSG:4326");
+    let mut session = Session::new(Project::new("测试").unwrap()).unwrap();
+    let id = session.add_layer("点").unwrap();
+    assert!(session.export_selection(id, &data).unwrap().is_empty());
+    session
+        .apply_selection(id, &SelectionSet::new([2, 0, 2]), SelectionMode::New)
+        .unwrap();
+    let out = session.export_selection(id, &data).unwrap();
+    assert_eq!(out.len(), 2);
+    assert_eq!(out.crs(), data.crs());
+    assert_eq!(
+        out.row(0).unwrap().attributes(),
+        data.row(0).unwrap().attributes()
+    );
+    assert_eq!(
+        out.row(1).unwrap().geometry(),
+        data.row(2).unwrap().geometry()
+    );
+    session
+        .apply_selection(id, &SelectionSet::new([u64::MAX]), SelectionMode::Add)
+        .unwrap();
+    assert!(session.export_selection(id, &data).is_err());
+}

@@ -22,6 +22,8 @@
 //! 已知边界（v0）：不做几何裁剪（跨越视口的长线段保留全部顶点，依赖 GPU 裁剪）；虚线仅参数占位
 //! （见 [`crate::primitives`]）；面只支持纯色填充、不支持描边；栅格与文字由后续任务接入。
 
+use std::collections::BTreeMap;
+
 use hgis_core::{HgisError, Result};
 use hgis_geom::{Coord, Extent, Geometry, LineString, Polygon};
 
@@ -497,16 +499,16 @@ fn compile_polygon(
     Ok(PartOutcome::Compiled)
 }
 
-/// 编译单个图层的全部要素到 `scene`（图元按输入顺序追加）。
-fn compile_layer(
-    layer: &Layer,
+/// 编译单个图层传入的全部或选中要素到 `scene`（图元按输入顺序追加）。
+fn compile_layer<'a>(
+    symbol: LayerSymbol,
+    features: impl Iterator<Item = &'a Geometry>,
     camera: &Camera,
     viewport: (f32, f32),
     cull_margin: f32,
     scene: &mut PrimitiveScene,
     counters: &mut FeatureCounters,
 ) -> Result<()> {
-    let symbol = layer.symbol;
     symbol.validate()?;
     let kind = symbol.kind();
     let margin = cull_margin + symbol.pad();
@@ -517,7 +519,7 @@ fn compile_layer(
         _ => None,
     };
 
-    for geometry in &layer.features {
+    for geometry in features {
         // 世界范围快速剔除（仅在包围盒有限时使用，避免把非法坐标误判为范围外）
         if let Some(bbox) = geometry.bbox() {
             if bbox_is_finite(&bbox) {
@@ -899,7 +901,8 @@ impl SceneCompiler {
                 batch.layer_ids.push(layer.id);
                 let mut counters = FeatureCounters::default();
                 compile_layer(
-                    layer,
+                    layer.symbol,
+                    layer.features.iter(),
                     camera,
                     viewport,
                     self.cull_margin,
@@ -917,6 +920,56 @@ impl SceneCompiler {
         }
         stats.batches = batches.len();
         Ok(CompiledScene { batches, stats })
+    }
+
+    /// 在所有底图批次之后追加选择图元，复用相机、裁剪与多部件处理。
+    /// 只访问选中行，忽略当前不可绘制的行，不因隐藏或视口变化改写选择计数。
+    fn append_highlight(
+        &self,
+        device: &wgpu::Device,
+        layers: &[Layer],
+        camera: &Camera,
+        selected: &BTreeMap<LayerId, Vec<u64>>,
+        scene: &mut CompiledScene,
+    ) -> Result<()> {
+        let [w, h] = camera.viewport();
+        let mut batch = PendingBatch {
+            last_kind: PrimitiveKind::Point,
+            scene: PrimitiveScene::new(),
+            layer_ids: Vec::new(),
+        };
+        let cyan = [0., 1., 1., 1.];
+        for layer in layers.iter().filter(|layer| layer.visible) {
+            let Some(ids) = selected.get(&layer.id) else {
+                continue;
+            };
+            let symbol = match layer.symbol {
+                LayerSymbol::Point(s) => LayerSymbol::Point(PointSymbol::new(cyan, s.size + 4.)?),
+                LayerSymbol::Line(s) => LayerSymbol::Line(LineSymbol::new(cyan, s.width + 2.)?),
+                LayerSymbol::Polygon(_) => {
+                    LayerSymbol::Polygon(PolygonSymbol::new([0., 1., 1., 0.4])?)
+                }
+            };
+            let features = ids
+                .iter()
+                .filter_map(|&id| layer.features.get(usize::try_from(id).ok()?));
+            let mut counters = FeatureCounters::default();
+            compile_layer(
+                symbol,
+                features,
+                camera,
+                (w as f32, h as f32),
+                self.cull_margin,
+                &mut batch.scene,
+                &mut counters,
+            )?;
+            if counters.compiled > 0 {
+                batch.layer_ids.push(layer.id);
+            }
+        }
+        flush_batch(batch, device, &mut scene.batches, &mut scene.stats)?;
+        scene.stats.batches = scene.batches.len();
+        Ok(())
     }
 
     /// 把已构建的屏幕空间图元场景直接编译为单批次场景（上传 GPU；空场景返回空结果）。
@@ -1001,9 +1054,11 @@ pub struct SceneCacheStats {
 /// 场景缓存：按 [`SceneKey`] 复用已编译的 [`CompiledScene`]，避免每帧重建与重新上传 GPU 缓冲。
 ///
 /// 相机（平移/缩放/旋转/视口）或任一图层的 `data_version`/`visible`/`z`/`symbol` 变化时重新编译；
-/// 新增/删除图层（键长度或内容变化）同样会触发重新编译。
+/// 新增或删除图层、通过 [`Self::set_highlight`] 改变选择也会触发重新编译。
 #[derive(Debug, Default)]
 pub struct SceneCache {
+    // 选择属于地图状态，不能随 GPU 批次失效一起清除。
+    highlight: BTreeMap<LayerId, Vec<u64>>,
     key: Option<SceneKey>,
     scene: Option<CompiledScene>,
     compiles: u64,
@@ -1014,6 +1069,26 @@ impl SceneCache {
     /// 创建空缓存。
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 从会话的 selected 映射替换高亮，返回选择是否变化。空映射清除高亮。
+    /// 行号以图层原始要素顺序为准，空几何须保留行位。
+    pub fn set_highlight(&mut self, selected: &BTreeMap<LayerId, Vec<u64>>) -> bool {
+        if &self.highlight == selected {
+            return false;
+        }
+        let mut normalized = selected.clone();
+        normalized.retain(|_, ids| {
+            ids.sort_unstable();
+            ids.dedup();
+            !ids.is_empty()
+        });
+        if self.highlight == normalized {
+            return false;
+        }
+        self.highlight = normalized;
+        self.invalidate();
+        true
     }
 
     /// 当前缓存的场景（尚未编译时为 `None`）。
@@ -1049,7 +1124,10 @@ impl SceneCache {
         if self.key.as_ref() == Some(&key) && self.scene.is_some() {
             self.hits += 1;
         } else {
-            let scene = compiler.compile(device, layers, camera)?;
+            let mut scene = compiler.compile(device, layers, camera)?;
+            if !self.highlight.is_empty() {
+                compiler.append_highlight(device, layers, camera, &self.highlight, &mut scene)?;
+            }
             self.key = Some(key);
             self.scene = Some(scene);
             self.compiles += 1;
