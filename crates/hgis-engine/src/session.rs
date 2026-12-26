@@ -404,6 +404,13 @@ impl Session {
         Ok(())
     }
 
+    /// 接收已验证的草稿状态，将其增量追加到原日志，避免复制全部历史事件。
+    pub(crate) fn accept_edit(&mut self, mut draft: Session) {
+        self.events.append(&mut draft.events);
+        draft.events = std::mem::take(&mut self.events);
+        *self = draft;
+    }
+
     /// 当前状态快照。
     pub fn snapshot(&self) -> StateSnapshot {
         StateSnapshot {
