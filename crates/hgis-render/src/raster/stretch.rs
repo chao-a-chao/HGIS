@@ -87,6 +87,9 @@ impl ValueRange {
 /// 线性、最小最大、标准差与百分比截断最终都是数据值区间到 `[0, 1]` 的线性映射；
 /// 直方图均衡则在 `min..=max` 域上保存 256 级累计分布映射。由样本统计量解析见
 /// [`super::raster_symbol::StretchMethod::resolve`]。
+///
+/// 均衡映射表的 256 字节内联保存以保持 `Copy` 且避免堆分配，故枚举尺寸差异是有意为之。
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Stretch {
     /// 线性拉伸：数据值 `min..=max` 线性映射到色带位置 `0..=1`（越界钳制）。
@@ -552,10 +555,7 @@ impl StretchLut {
     }
 
     /// 按数据值构造 LUT：回调用 `range.denormalize(index / 255)` 求色；`None` 写入透明。
-    pub fn from_fn(
-        range: ValueRange,
-        mut color_at: impl FnMut(f64) -> Option<[f32; 4]>,
-    ) -> Self {
+    pub fn from_fn(range: ValueRange, mut color_at: impl FnMut(f64) -> Option<[f32; 4]>) -> Self {
         Self::from_index_fn(|_index, t| color_at(range.denormalize(t)))
     }
 

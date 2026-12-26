@@ -490,9 +490,10 @@ mod tests {
     fn phase_report_applies_threshold() {
         let fast = PhaseReport::from_rounds(&[vec![10.0, 12.0, 11.0]], TARGET_FPS).expect("报告");
         assert!(fast.meets_target);
-        // P95 超预算：即使平均接近 60fps 也判不通过
+        // P95 超预算：18 帧 10ms + 2 帧 20ms（20 帧中 P95 取第 19 个 = 20ms > 16.67ms），
+        // 平均 11ms（约 91fps）高于 60fps 仍判不通过。
         let spike = PhaseReport::from_rounds(
-            &[vec![5.0; 19].into_iter().chain([20.0]).collect()],
+            &[vec![10.0; 18].into_iter().chain([20.0; 2]).collect()],
             TARGET_FPS,
         )
         .expect("报告");

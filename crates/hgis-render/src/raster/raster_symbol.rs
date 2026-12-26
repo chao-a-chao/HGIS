@@ -375,7 +375,7 @@ impl RasterSampleStats {
 // ---------------------------------------------------------------------------
 
 /// 拉伸方式规格（可序列化；由样本统计量解析为 `Stretch`）。
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum StretchMethod {
     /// 线性拉伸：显式数据值范围 `min..max`。
@@ -386,6 +386,7 @@ pub enum StretchMethod {
         max: f64,
     },
     /// 最小最大拉伸：自动取样本有效值的最小/最大值。
+    #[default]
     MinMax,
     /// 直方图均衡：按累计分布把数据值映射到近似均匀的色带位置。
     Equalize,
@@ -401,12 +402,6 @@ pub enum StretchMethod {
         #[serde(default = "default_percent_clip")]
         percent: f32,
     },
-}
-
-impl Default for StretchMethod {
-    fn default() -> Self {
-        Self::MinMax
-    }
 }
 
 impl StretchMethod {
@@ -944,7 +939,10 @@ impl RgbMapping {
 
     /// 指定波段映射（逐通道值域为 `0..=255`，适合 UInt8 真彩色）。
     pub fn new(red: u16, green: u16, blue: u16) -> Self {
-        let range = ValueRange { min: 0.0, max: 255.0 };
+        let range = ValueRange {
+            min: 0.0,
+            max: 255.0,
+        };
         Self {
             red,
             green,
@@ -1043,6 +1041,9 @@ pub enum RasterSymbolSpec {
 }
 
 /// 解析后的栅格符号：LUT（拉伸/分类/唯一值）或 RGB 直通映射。
+///
+/// LUT 内联 256 级 RGBA8（1 KiB）避免热路径堆分配，故枚举尺寸差异是有意为之。
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum ResolvedRasterSymbol {
     /// 256 级 RGBA8 查找表。
@@ -1095,15 +1096,15 @@ impl RasterSymbolSpec {
     ) -> Result<ResolvedRasterSymbol> {
         self.validate()?;
         match self {
-            Self::Stretch { stretch, ramp } => Ok(ResolvedRasterSymbol::Lut(stretch.build_lut(
-                ramp, range, stats,
-            )?)),
+            Self::Stretch { stretch, ramp } => Ok(ResolvedRasterSymbol::Lut(
+                stretch.build_lut(ramp, range, stats)?,
+            )),
             Self::Classification { classification } => Ok(ResolvedRasterSymbol::Lut(
                 classification.resolve(stats)?.build_lut(range)?,
             )),
-            Self::UniqueValues { unique_values } => Ok(ResolvedRasterSymbol::Lut(
-                unique_values.build_lut(range)?,
-            )),
+            Self::UniqueValues { unique_values } => {
+                Ok(ResolvedRasterSymbol::Lut(unique_values.build_lut(range)?))
+            }
             Self::Rgb { rgb } => Ok(ResolvedRasterSymbol::Rgb(rgb.clone())),
         }
     }

@@ -2,13 +2,13 @@
 
 use hgis_data::{RasterData, RasterDataType, RasterTile};
 
+use super::RasterStyle;
 use super::raster_symbol::{
     ClassificationMethod, ClassificationSpec, RasterHistogram, RasterSampleStats, RasterSymbolSpec,
     ResolvedRasterSymbol, RgbMapping, StretchMethod, UniqueValueEntry, UniqueValuesSpec,
 };
 use super::stretch::{ColorRamp, RampStop, Stretch, StretchLut, ValueRange};
 use super::tile::{BandCombination, TileImage};
-use super::RasterStyle;
 
 fn approx(actual: f64, expected: f64, tolerance: f64) -> bool {
     (actual - expected).abs() <= tolerance
@@ -71,12 +71,14 @@ fn raster_symbol_sample_stats_exclude_nodata_and_histogram() {
     assert!(RasterHistogram::from_counts(0.0, 1.0, vec![]).is_err());
     assert!(RasterHistogram::from_counts(0.0, 1.0, vec![0, 0]).is_err());
     assert!(RasterHistogram::from_counts(2.0, 1.0, vec![1]).is_err());
-    assert!(RasterSampleStats::from_histogram(RasterHistogram {
-        min: 0.0,
-        max: 1.0,
-        bins: vec![0],
-    })
-    .is_err());
+    assert!(
+        RasterSampleStats::from_histogram(RasterHistogram {
+            min: 0.0,
+            max: 1.0,
+            bins: vec![0],
+        })
+        .is_err()
+    );
 }
 
 #[test]
@@ -88,7 +90,13 @@ fn raster_symbol_stretch_linear_minmax_endpoints() {
 
     let method = StretchMethod::linear(20.0, 40.0).expect("线性拉伸");
     let resolved = method.resolve(&stats).expect("解析线性拉伸");
-    assert_eq!(resolved, Stretch::Linear { min: 20.0, max: 40.0 });
+    assert_eq!(
+        resolved,
+        Stretch::Linear {
+            min: 20.0,
+            max: 40.0
+        }
+    );
     assert!(approx(f64::from(resolved.apply(20.0)), 0.0, 1e-6));
     assert!(approx(f64::from(resolved.apply(30.0)), 0.5, 1e-6));
     assert!(approx(f64::from(resolved.apply(40.0)), 1.0, 1e-6));
@@ -98,17 +106,33 @@ fn raster_symbol_stretch_linear_minmax_endpoints() {
     assert_eq!(linear_lut.entries()[0], [0, 0, 0, 255], "LUT 起点");
     assert_eq!(linear_lut.entries()[255], [255, 255, 255, 255], "LUT 终点");
     assert!(linear_lut.entries()[102][0] <= 2, "数据值 20 → 色带起点");
-    assert!(linear_lut.entries()[255 - 51][0] >= 253, "数据值 40 附近 → 接近白");
-    assert!(linear_lut.entries()[153][0].abs_diff(128) <= 2, "数据值 30 → 中灰");
+    assert!(
+        linear_lut.entries()[255 - 51][0] >= 253,
+        "数据值 40 附近 → 接近白"
+    );
+    assert!(
+        linear_lut.entries()[153][0].abs_diff(128) <= 2,
+        "数据值 30 → 中灰"
+    );
 
     let minmax = StretchMethod::min_max().resolve(&stats).expect("最小最大");
-    assert_eq!(minmax, Stretch::MinMax { min: 10.0, max: 50.0 });
+    assert_eq!(
+        minmax,
+        Stretch::MinMax {
+            min: 10.0,
+            max: 50.0
+        }
+    );
     assert_eq!(minmax.bounds(), Some((10.0, 50.0)));
     assert!(approx(f64::from(minmax.apply(10.0)), 0.0, 1e-6));
     assert!(approx(f64::from(minmax.apply(30.0)), 0.5, 1e-6));
     assert!(approx(f64::from(minmax.apply(50.0)), 1.0, 1e-6));
     let minmax_lut = StretchLut::build(&minmax, &ramp, range);
-    assert_eq!(minmax_lut.entries()[0], [0, 0, 0, 255], "低于样本最小值 → 黑");
+    assert_eq!(
+        minmax_lut.entries()[0],
+        [0, 0, 0, 255],
+        "低于样本最小值 → 黑"
+    );
     assert!(minmax_lut.entries()[51][0] <= 2, "样本最小值 10 → 黑");
     assert_eq!(minmax_lut.entries()[255], [255, 255, 255, 255]);
     assert!(minmax_lut.entries()[153][0].abs_diff(128) <= 2);
@@ -148,12 +172,16 @@ fn raster_symbol_stretch_stddev_and_percent_clip() {
     assert!(approx(f64::from(resolved.apply(mean)), 0.5, 1e-6));
     assert!(approx(f64::from(resolved.apply(low)), 0.0, 1e-6));
     assert!(approx(f64::from(resolved.apply(high)), 1.0, 1e-6));
-    assert!(approx(f64::from(resolved.apply(high + 25.0)), 1.0, 1e-6), "上越界钳制");
+    assert!(
+        approx(f64::from(resolved.apply(high + 25.0)), 1.0, 1e-6),
+        "上越界钳制"
+    );
     let stddev_lut = StretchLut::build(&resolved, &ramp, range);
     assert!(stddev_lut.entries()[128][0].abs_diff(stddev_lut.entries()[127][0]) <= 1);
     let expected_at_range_max = (f64::from(resolved.apply(100.0)) * 255.0).round() as u8;
     assert_eq!(
-        stddev_lut.entries()[255][0], expected_at_range_max,
+        stddev_lut.entries()[255][0],
+        expected_at_range_max,
         "值域上限 100 低于均值 + 2σ（约 108.3），应按 σ 映射而非白色"
     );
     assert!(stddev_lut.entries()[255][0] > 225 && stddev_lut.entries()[255][0] < 245);
@@ -189,8 +217,14 @@ fn raster_symbol_stretch_stddev_and_percent_clip() {
     let (clip_low, clip_high) = clip10.bounds().expect("10% 范围");
     assert!(approx(clip_low, stats.quantile(0.10), 1e-9));
     assert!(approx(clip_high, stats.quantile(0.90), 1e-9));
-    assert!(clip_low > 5.0 && clip_low < 12.0, "10% 下限约 9.8，实际 {clip_low}");
-    assert!(clip_high > 88.0 && clip_high < 95.0, "10% 上限约 90.2，实际 {clip_high}");
+    assert!(
+        clip_low > 5.0 && clip_low < 12.0,
+        "10% 下限约 9.8，实际 {clip_low}"
+    );
+    assert!(
+        clip_high > 88.0 && clip_high < 95.0,
+        "10% 上限约 90.2，实际 {clip_high}"
+    );
     assert_ne!(
         StretchLut::build(&clip10, &ramp, range).entries(),
         StretchLut::build(&Stretch::linear(0.0, 100.0).expect("线性"), &ramp, range).entries()
@@ -226,7 +260,9 @@ fn raster_symbol_stretch_equalize_distribution_and_constant() {
     let range = ValueRange::new(0.0, 90.0).expect("值域");
     let ramp = ColorRamp::grayscale();
 
-    let equalize = StretchMethod::equalize().resolve(&stats).expect("直方图均衡");
+    let equalize = StretchMethod::equalize()
+        .resolve(&stats)
+        .expect("直方图均衡");
     let Stretch::Equalize { min, max, .. } = equalize else {
         panic!("应解析为直方图均衡: {equalize:?}");
     };
@@ -234,7 +270,10 @@ fn raster_symbol_stretch_equalize_distribution_and_constant() {
     assert!(approx(max, 90.0, 1e-12));
     assert_eq!(equalize.bounds(), Some((0.0, 90.0)));
     assert_eq!(equalize.apply(0.0), 0.0, "最低值映射到色带 0");
-    assert!(approx(f64::from(equalize.apply(90.0)), 1.0, 1e-6), "最高值映射到色带 1");
+    assert!(
+        approx(f64::from(equalize.apply(90.0)), 1.0, 1e-6),
+        "最高值映射到色带 1"
+    );
     let equalized_10 = f64::from(equalize.apply(10.0));
     let linear_10 = f64::from(Stretch::linear(0.0, 90.0).expect("线性").apply(10.0));
     assert!(
@@ -247,7 +286,9 @@ fn raster_symbol_stretch_equalize_distribution_and_constant() {
     assert_eq!(lut.entries()[0][0], 0, "均衡 LUT 起点为黑");
     assert_eq!(lut.entries()[255][0], 255, "均衡 LUT 终点为白");
     assert!(
-        lut.entries().windows(2).all(|pair| pair[0][0] <= pair[1][0]),
+        lut.entries()
+            .windows(2)
+            .all(|pair| pair[0][0] <= pair[1][0]),
         "均衡 LUT 应单调不减"
     );
     assert!(
@@ -255,11 +296,7 @@ fn raster_symbol_stretch_equalize_distribution_and_constant() {
         "偏态数据中值经均衡后接近白，实际 {}",
         lut.entries()[128][0]
     );
-    let linear_lut = StretchLut::build(
-        &Stretch::linear(0.0, 90.0).expect("线性"),
-        &ramp,
-        range,
-    );
+    let linear_lut = StretchLut::build(&Stretch::linear(0.0, 90.0).expect("线性"), &ramp, range);
     assert_ne!(lut.entries(), linear_lut.entries(), "均衡与线性 LUT 不同");
 
     // 常量数据：全部落入同一箱，统一映射到色带中点（128），不产生 NaN/除零
@@ -268,9 +305,18 @@ fn raster_symbol_stretch_equalize_distribution_and_constant() {
     let constant = StretchMethod::equalize()
         .resolve(&constant_stats)
         .expect("常量均衡");
-    let constant_lut = StretchLut::build(&constant, &ramp, ValueRange::new(5.0, 5.0).ok().unwrap_or_else(|| ValueRange { min: 4.0, max: 6.0 }));
+    let constant_lut = StretchLut::build(
+        &constant,
+        &ramp,
+        ValueRange::new(5.0, 5.0)
+            .ok()
+            .unwrap_or(ValueRange { min: 4.0, max: 6.0 }),
+    );
     assert!(
-        constant_lut.entries().iter().all(|entry| *entry == [128, 128, 128, 255]),
+        constant_lut
+            .entries()
+            .iter()
+            .all(|entry| *entry == [128, 128, 128, 255]),
         "常量数据均衡 LUT 全部为中灰"
     );
     assert!(approx(f64::from(constant.apply(5.0)), 128.0 / 255.0, 1e-3));
@@ -323,7 +369,13 @@ fn raster_symbol_stretch_switch_rebuilds_lut_without_rechanging_value_range() {
         let image = TileImage::from_raster_tile(&tile, switched.bands, switched.value_range)
             .expect("瓦片归一化");
         assert_eq!(image, base_image, "瓦片归一化字节不随拉伸方式变化");
-        for (value, expected) in [(0.0, 0.0f32), (25.0, 0.25), (50.0, 0.5), (75.0, 0.75), (100.0, 1.0)] {
+        for (value, expected) in [
+            (0.0, 0.0f32),
+            (25.0, 0.25),
+            (50.0, 0.5),
+            (75.0, 0.75),
+            (100.0, 1.0),
+        ] {
             assert!(
                 (switched.value_range.normalize(value) - expected).abs() < 1e-6,
                 "ValueRange 归一化口径保持不变: {value} -> {expected}"
@@ -349,7 +401,11 @@ fn raster_symbol_stretch_switch_rebuilds_lut_without_rechanging_value_range() {
         .clone()
         .with_stretch_method(StretchMethod::std_dev(), &stats)
         .expect("解析拉伸");
-    assert_ne!(with_viridis.build_lut(), gray.build_lut(), "色带切换重建 LUT");
+    assert_ne!(
+        with_viridis.build_lut(),
+        gray.build_lut(),
+        "色带切换重建 LUT"
+    );
     assert_eq!(
         TileImage::from_raster_tile(&tile, with_viridis.bands, with_viridis.value_range)
             .expect("归一化"),
@@ -373,7 +429,10 @@ fn raster_symbol_classification_equal_interval_quantile_manual() {
     assert_eq!(equal.class_count(), 4);
     assert_eq!(equal.classes.len(), 4, "每级一个颜色");
     for (actual, expected) in equal.breaks.iter().zip([0.0, 25.0, 50.0, 75.0, 100.0]) {
-        assert!(approx(*actual, expected, 1e-9), "断点 {actual} != {expected}");
+        assert!(
+            approx(*actual, expected, 1e-9),
+            "断点 {actual} != {expected}"
+        );
     }
     for (index, class) in equal.classes.iter().enumerate() {
         assert!(approx(class.min, equal.breaks[index], 1e-12));
@@ -392,12 +451,10 @@ fn raster_symbol_classification_equal_interval_quantile_manual() {
     assert_eq!(equal.color_for(30.0), Some(equal.classes[1].color));
 
     // 分位数 4 级
-    let quantile = ClassificationSpec::new(
-        ClassificationMethod::Quantile { classes: 4 },
-        ramp.clone(),
-    )
-    .resolve(&stats)
-    .expect("分位数分类");
+    let quantile =
+        ClassificationSpec::new(ClassificationMethod::Quantile { classes: 4 }, ramp.clone())
+            .resolve(&stats)
+            .expect("分位数分类");
     assert_eq!(quantile.breaks.len(), 5);
     assert_eq!(quantile.class_count(), 4);
     assert_eq!(quantile.classes.len(), 4);
@@ -412,10 +469,7 @@ fn raster_symbol_classification_equal_interval_quantile_manual() {
     assert!(quantile.breaks[2] > 45.0 && quantile.breaks[2] < 55.0);
     assert!(quantile.breaks[3] > 70.0 && quantile.breaks[3] < 80.0);
     assert_eq!(quantile.class_index(100.0), Some(3));
-    assert_eq!(
-        quantile.color_for(100.0),
-        Some(quantile.classes[3].color)
-    );
+    assert_eq!(quantile.color_for(100.0), Some(quantile.classes[3].color));
 
     // 手动断点 [20, 50] + 显式每级颜色
     let colors = vec![
@@ -445,44 +499,51 @@ fn raster_symbol_classification_equal_interval_quantile_manual() {
     assert_eq!(manual.color_for(50.0), Some(colors[2]));
 
     // 无效规格
-    assert!(ClassificationSpec::new(
-        ClassificationMethod::EqualInterval { classes: 0 },
-        ramp.clone()
-    )
-    .resolve(&stats)
-    .is_err());
-    assert!(ClassificationSpec::new(
-        ClassificationMethod::Manual {
-            breaks: vec![50.0, 20.0]
-        },
-        ramp.clone()
-    )
-    .resolve(&stats)
-    .is_err());
-    assert!(ClassificationSpec::new(
-        ClassificationMethod::Manual {
-            breaks: vec![120.0]
-        },
-        ramp.clone()
-    )
-    .resolve(&stats)
-    .is_err());
-    assert!(ClassificationSpec::new(
-        ClassificationMethod::Manual {
-            breaks: vec![20.0, 50.0]
-        },
-        ramp.clone()
-    )
-    .with_colors(vec![colors[0], colors[1]])
-    .resolve(&stats)
-    .is_err());
-    assert!(ClassificationSpec::new(
-        ClassificationMethod::EqualInterval { classes: 1 },
-        ramp
-    )
-    .with_colors(vec![flat_color(1.5, 0.0, 0.0)])
-    .resolve(&stats)
-    .is_err());
+    assert!(
+        ClassificationSpec::new(
+            ClassificationMethod::EqualInterval { classes: 0 },
+            ramp.clone()
+        )
+        .resolve(&stats)
+        .is_err()
+    );
+    assert!(
+        ClassificationSpec::new(
+            ClassificationMethod::Manual {
+                breaks: vec![50.0, 20.0]
+            },
+            ramp.clone()
+        )
+        .resolve(&stats)
+        .is_err()
+    );
+    assert!(
+        ClassificationSpec::new(
+            ClassificationMethod::Manual {
+                breaks: vec![120.0]
+            },
+            ramp.clone()
+        )
+        .resolve(&stats)
+        .is_err()
+    );
+    assert!(
+        ClassificationSpec::new(
+            ClassificationMethod::Manual {
+                breaks: vec![20.0, 50.0]
+            },
+            ramp.clone()
+        )
+        .with_colors(vec![colors[0], colors[1]])
+        .resolve(&stats)
+        .is_err()
+    );
+    assert!(
+        ClassificationSpec::new(ClassificationMethod::EqualInterval { classes: 1 }, ramp)
+            .with_colors(vec![flat_color(1.5, 0.0, 0.0)])
+            .resolve(&stats)
+            .is_err()
+    );
 }
 
 #[test]
@@ -513,12 +574,13 @@ fn raster_symbol_classification_lut_colors_and_color_table() {
     assert!(
         lut.entries()
             .iter()
-            .all(|entry| colors.iter().any(|color| *entry == [
-                (color[0] * 255.0).round() as u8,
-                (color[1] * 255.0).round() as u8,
-                (color[2] * 255.0).round() as u8,
-                (color[3] * 255.0).round() as u8,
-            ])),
+            .all(|entry| colors.iter().any(|color| *entry
+                == [
+                    (color[0] * 255.0).round() as u8,
+                    (color[1] * 255.0).round() as u8,
+                    (color[2] * 255.0).round() as u8,
+                    (color[3] * 255.0).round() as u8,
+                ])),
         "分类 LUT 只含每级颜色（离散、不插值）"
     );
 
@@ -529,7 +591,8 @@ fn raster_symbol_classification_lut_colors_and_color_table() {
     assert_eq!(style.value_range, range);
     assert_eq!(style.bands, BandCombination::Single(0));
     assert_eq!(style.build_lut(), lut);
-    let base = RasterStyle::new(RasterDataType::UInt8, ColorRamp::grayscale()).with_value_range(range);
+    let base =
+        RasterStyle::new(RasterDataType::UInt8, ColorRamp::grayscale()).with_value_range(range);
     assert_ne!(style.build_lut(), base.build_lut());
 
     // 自动配色：每级颜色数等于分级数
@@ -579,10 +642,8 @@ fn raster_symbol_unique_values_lut_and_nodata_transparency() {
         flat_color(1.0, 0.0, 0.0),
     )]);
     assert!(outside.build_lut(range).is_err());
-    let bad_color = UniqueValuesSpec::new(vec![UniqueValueEntry::new(
-        1.0,
-        flat_color(2.0, 0.0, 0.0),
-    )]);
+    let bad_color =
+        UniqueValuesSpec::new(vec![UniqueValueEntry::new(1.0, flat_color(2.0, 0.0, 0.0))]);
     assert!(bad_color.build_lut(range).is_err());
 
     // 通过统一符号规格解析（唯一值不需要统计量，但接口与其它符号统一）
@@ -601,7 +662,8 @@ fn raster_symbol_unique_values_lut_and_nodata_transparency() {
         Some(9.0),
     )
     .expect("瓦片");
-    let image = TileImage::from_raster_tile(&tile, BandCombination::Single(0), range).expect("归一化");
+    let image =
+        TileImage::from_raster_tile(&tile, BandCombination::Single(0), range).expect("归一化");
     assert_eq!(image.pixel(0, 0), Some([1, 1, 1, 255]));
     assert_eq!(image.pixel(1, 0), Some([2, 2, 2, 255]));
     assert_eq!(image.pixel(2, 0), Some([0, 0, 0, 0]), "NoData 像元透明");
@@ -609,7 +671,12 @@ fn raster_symbol_unique_values_lut_and_nodata_transparency() {
     let color_at = |x: u32| -> [u8; 4] {
         let pixel = image.pixel(x, 0).expect("像素");
         let entry = lut.entries()[pixel[0] as usize];
-        [entry[0], entry[1], entry[2], (u16::from(entry[3]) * u16::from(pixel[3]) / 255) as u8]
+        [
+            entry[0],
+            entry[1],
+            entry[2],
+            (u16::from(entry[3]) * u16::from(pixel[3]) / 255) as u8,
+        ]
     };
     assert_eq!(color_at(0), [255, 0, 0, 255], "值 1 → 红");
     assert_eq!(color_at(1), [0, 255, 0, 255], "值 2 → 绿");
@@ -644,7 +711,11 @@ fn raster_symbol_rgb_true_color_and_multiband_mapping() {
     let image = TileImage::from_raster_tile(&tile, reordered, range).expect("RGB 归一化");
     assert_eq!(image.pixel(0, 0), Some([30, 10, 20, 255]));
     assert_eq!(image.pixel(1, 0), Some([50, 200, 100, 255]));
-    assert_eq!(image.pixel(0, 1), Some([0, 0, 0, 0]), "任一通道 NoData → 透明");
+    assert_eq!(
+        image.pixel(0, 1),
+        Some([0, 0, 0, 0]),
+        "任一通道 NoData → 透明"
+    );
     assert_eq!(image.pixel(1, 1), Some([128, 255, 0, 255]));
 
     let true_color = RgbMapping::true_color();
@@ -685,9 +756,7 @@ fn raster_symbol_rgb_true_color_and_multiband_mapping() {
         "with_range 应校验值为有限且 max > min"
     );
     assert!(
-        RgbMapping::new(0, 1, 3)
-            .to_tile_image(&tile)
-            .is_err(),
+        RgbMapping::new(0, 1, 3).to_tile_image(&tile).is_err(),
         "波段越界应报错"
     );
 }
@@ -709,7 +778,11 @@ fn raster_symbol_color_ramps_endpoints_and_interpolation() {
         );
         for stop in ramp.stops() {
             assert!((0.0..=1.0).contains(&stop.t));
-            assert!(stop.color.iter().all(|channel| (0.0..=1.0).contains(channel)));
+            assert!(
+                stop.color
+                    .iter()
+                    .all(|channel| (0.0..=1.0).contains(channel))
+            );
         }
         let first = ramp.stops()[0];
         let last = ramp.stops()[ramp.stops().len() - 1];
@@ -785,11 +858,15 @@ fn raster_symbol_color_ramps_endpoints_and_interpolation() {
         assert_eq!(lut.entries()[0][3], 255, "{name} alpha");
         for channel in 0..4 {
             assert!(
-                lut.entries()[0][channel].abs_diff((first[channel].clamp(0.0, 1.0) * 255.0).round() as u8) <= 1,
+                lut.entries()[0][channel]
+                    .abs_diff((first[channel].clamp(0.0, 1.0) * 255.0).round() as u8)
+                    <= 1,
                 "{name} LUT 起点通道 {channel}"
             );
             assert!(
-                lut.entries()[255][channel].abs_diff((last[channel].clamp(0.0, 1.0) * 255.0).round() as u8) <= 1,
+                lut.entries()[255][channel]
+                    .abs_diff((last[channel].clamp(0.0, 1.0) * 255.0).round() as u8)
+                    <= 1,
                 "{name} LUT 终点通道 {channel}"
             );
         }
@@ -819,8 +896,9 @@ fn raster_symbol_specs_serde_roundtrip() {
     let default_clip: StretchMethod =
         serde_json::from_str(r#"{"kind":"percent_clip"}"#).expect("默认百分比截断");
     assert_eq!(default_clip, StretchMethod::percent_clip());
-    let explicit_stddev = serde_json::to_string(&StretchMethod::std_dev_with_factor(1.5).expect("1.5σ"))
-        .expect("序列化标准差");
+    let explicit_stddev =
+        serde_json::to_string(&StretchMethod::std_dev_with_factor(1.5).expect("1.5σ"))
+            .expect("序列化标准差");
     assert_eq!(
         serde_json::from_str::<StretchMethod>(&explicit_stddev).expect("反序列化标准差"),
         StretchMethod::std_dev_with_factor(1.5).expect("1.5σ")
@@ -861,13 +939,11 @@ fn raster_symbol_specs_serde_roundtrip() {
         unique.resolve(range, &stats).expect("唯一值解析")
     );
 
-    let rgb = RasterSymbolSpec::rgb(
-        RgbMapping::new(2, 1, 0).with_ranges([
-            ValueRange::new(0.0, 255.0).expect("R 值域"),
-            ValueRange::new(-10.0, 10.0).expect("G 值域"),
-            ValueRange::new(0.0, 1.0).expect("B 值域"),
-        ]),
-    );
+    let rgb = RasterSymbolSpec::rgb(RgbMapping::new(2, 1, 0).with_ranges([
+        ValueRange::new(0.0, 255.0).expect("R 值域"),
+        ValueRange::new(-10.0, 10.0).expect("G 值域"),
+        ValueRange::new(0.0, 1.0).expect("B 值域"),
+    ]));
     let json = serde_json::to_string(&rgb).expect("序列化 RGB 规格");
     let decoded: RasterSymbolSpec = serde_json::from_str(&json).expect("反序列化 RGB 规格");
     assert_eq!(decoded, rgb);
