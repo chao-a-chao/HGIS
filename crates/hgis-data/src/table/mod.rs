@@ -10,8 +10,12 @@
 //! - 每行携带源行号 [`TableRow::row_index`] 与可选要素 ID [`TableRow::fid`]，[`Table::locate_fid`]
 //!   可在有序 fid 上二分查找、乱序 fid 上惰性哈希查找。
 
+mod join;
+#[cfg(test)]
+mod join_tests;
 #[cfg(test)]
 mod tests;
+pub use join::{Aggregate, JoinField, JoinMode, JoinStatus, JoinedTable};
 
 use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
