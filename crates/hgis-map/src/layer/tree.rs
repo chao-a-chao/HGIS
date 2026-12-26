@@ -16,11 +16,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use hgis_core::{HgisError, Result};
+use hgis_geom::GeoArrowType;
 use serde::{Deserialize, Serialize};
 
 use super::lock::LayerLock;
 use super::scale::ScaleRange;
 use super::selection::{FeatureDisplay, FeatureId, SelectionDisplayMode, SelectionMode};
+use crate::SymbolSpec;
 
 /// 图层标识（与 `hgis-render` 的 `LayerId` 同义，稳定 ID 用于渲染缓存键与批次元数据）。
 pub type LayerId = u64;
@@ -139,6 +141,9 @@ pub struct FeatureLayer {
     pub scale_range: ScaleRange,
     /// 锁定状态。
     pub lock: LayerLock,
+    /// 单一符号。旧图层没有该字段，读取时按数据源几何类型使用默认样式。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<SymbolSpec>,
     /// 选中要素显示模式。
     pub selection_display: SelectionDisplayMode,
     /// 已选中的要素 ID（升序去重）。
@@ -150,6 +155,12 @@ pub struct FeatureLayer {
 }
 
 impl FeatureLayer {
+    /// 返回显式样式，未设置时按数据源几何类型返回默认符号，不改写图层。
+    pub fn symbol_for(&self, geometry: GeoArrowType) -> SymbolSpec {
+        self.symbol
+            .unwrap_or_else(|| SymbolSpec::default_for(geometry))
+    }
+
     /// 创建可见、无比例限制、未锁定、默认高亮显示的空选择要素图层并校验名称。
     pub fn new(id: LayerId, name: impl Into<String>) -> Result<Self> {
         let name = name.into();
@@ -161,6 +172,7 @@ impl FeatureLayer {
             scale_range: ScaleRange::all(),
             lock: LayerLock::NONE,
             selection_display: SelectionDisplayMode::Highlight,
+            symbol: None,
             selected: BTreeSet::new(),
             in_scale: true,
             effective_visible: true,
