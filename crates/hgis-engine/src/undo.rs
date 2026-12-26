@@ -313,6 +313,31 @@ impl UndoStack {
             return Ok(None);
         }
 
+        Ok(Some(self.record_commit(frame, inverse)))
+    }
+
+    /// 校验独立编辑草稿的完整事件链，再调用原子回写函数。
+    /// 仅回写成功后才修改历史，避免失败时清空重做分支或淘汰旧记录。
+    pub(crate) fn commit_edit(
+        &mut self,
+        before: StateSnapshot,
+        draft: &Session,
+        write: impl FnOnce() -> Result<()>,
+    ) -> Result<HistoryOutcome> {
+        let inverse = compute_inverse_and_verify(&before, draft.events(), draft)?;
+        let frame = OpenFrame {
+            label: "保存编辑".into(),
+            merge_key: None,
+            before,
+            events: draft.events().to_vec(),
+            event_start: 0,
+        };
+        write()?;
+        Ok(self.record_commit(frame, inverse))
+    }
+
+    /// 将已校验的外层事务和逆事件写入历史，返回本次提交的净事件。
+    fn record_commit(&mut self, frame: OpenFrame, inverse: Vec<EngineEvent>) -> HistoryOutcome {
         let new_events = frame.events.clone();
         let mut entry = HistoryEntry {
             label: frame.label,
@@ -351,12 +376,12 @@ impl UndoStack {
         self.redo.clear();
         self.redo_bytes = 0;
         self.evict_to_limits();
-        Ok(Some(HistoryOutcome {
+        HistoryOutcome {
             action: HistoryAction::Commit,
             label: summary_label,
             events: new_events,
             merged,
-        }))
+        }
     }
 
     /// 回滚当前事务：应用逆事件把会话恢复到事务开始前（嵌套时外层事务保持打开），返回应用的逆事件。

@@ -11,6 +11,7 @@
 //!   容量/内存上限淘汰、合并规则、撤销/重做事件通知。
 
 pub mod command;
+pub mod edit_session;
 pub mod open;
 pub mod selection;
 pub mod session;
@@ -21,6 +22,7 @@ pub use command::{
     CommandOutcome, CommandRegistry, CommandSpec, EventListener, ExecuteOptions, ParamField,
     ParamKind, ParamSchema, Progress, ProgressCallback, ProgressReporter,
 };
+pub use edit_session::{EditSession, WriteTarget};
 pub use open::{OpenedLayer, SUPPORTED_EXTENSIONS, open_data};
 pub use selection::{
     SelectionIndex, SelectionMode, SelectionSet, SelectionShape, select_by_attributes,
