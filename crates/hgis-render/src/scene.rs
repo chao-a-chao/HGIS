@@ -152,6 +152,18 @@ pub enum LayerSymbol {
     Polygon(PolygonSymbol),
 }
 
+impl From<hgis_map::SymbolSpec> for LayerSymbol {
+    /// 将已校验的地图符号转换为场景符号，保留物理像素尺寸和非预乘 RGBA。
+    fn from(spec: hgis_map::SymbolSpec) -> Self {
+        use hgis_map::SingleSymbol;
+        match spec.single() {
+            SingleSymbol::Point { color, size } => Self::Point(PointSymbol { color, size }),
+            SingleSymbol::Line { color, width } => Self::Line(LineSymbol { color, width }),
+            SingleSymbol::Polygon { fill } => Self::Polygon(PolygonSymbol { fill }),
+        }
+    }
+}
+
 impl LayerSymbol {
     /// 校验符号参数。
     pub fn validate(&self) -> Result<()> {

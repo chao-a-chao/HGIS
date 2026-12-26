@@ -819,3 +819,43 @@ fn scene_stats_empty_scene_and_batch_accessors() {
     assert_eq!(counts.total(), 9);
     assert_eq!(PrimitiveCounts::default().draw_calls(), 0);
 }
+
+/// 将读回的单一符号编译为图元，核对每个要素的像素尺寸及非预乘颜色。
+#[test]
+fn symbol_spec_compiles_to_matching_primitives() {
+    let mut scene = PrimitiveScene::new();
+    for (json, features) in [
+        (
+            r#"{"type":"point","color":[1,0,0,0.5],"size":7.5}"#,
+            vec![point_geom(0., 0.), point_geom(4., 4.)],
+        ),
+        (
+            r#"{"type":"line","color":[0,1,0,0.75],"width":3.25}"#,
+            vec![line_geom(&[(0., 0.), (8., 8.)])],
+        ),
+        (
+            r#"{"type":"polygon","fill":[0,0,1,0.25]}"#,
+            vec![polygon_geom(square_ring(0., 0., 5.))],
+        ),
+    ] {
+        let spec: hgis_map::SymbolSpec = serde_json::from_str(json).unwrap();
+        let layer = Layer::new(1, "测试", spec.into(), features);
+        compile_layer(
+            &layer,
+            &test_camera(),
+            (64., 64.),
+            DEFAULT_CULL_MARGIN,
+            &mut scene,
+            &mut FeatureCounters::default(),
+        )
+        .unwrap();
+    }
+    assert_eq!(scene.points.len(), 2);
+    for point in scene.points {
+        assert_eq!(point.size, 7.5);
+        assert_eq!(point.color, [1., 0., 0., 0.5]);
+    }
+    assert_eq!(scene.lines[0].style.width, 3.25);
+    assert_eq!(scene.lines[0].style.color, [0., 1., 0., 0.75]);
+    assert_eq!(scene.polygons[0].color, [0., 0., 1., 0.25]);
+}
