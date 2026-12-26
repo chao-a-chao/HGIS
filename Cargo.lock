@@ -919,8 +919,10 @@ name = "hgis-bench"
 version = "0.1.0"
 dependencies = [
  "hgis-core",
+ "hgis-data",
  "hgis-geom",
  "hgis-render",
+ "rusqlite",
  "serde",
  "serde_json",
  "wgpu",
