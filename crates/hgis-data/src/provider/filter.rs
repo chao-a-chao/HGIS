@@ -277,7 +277,7 @@ fn numeric_as_f64(value: &Scalar) -> Option<f64> {
 }
 
 /// 标量比较：整数之间精确比较，混合数值提升为 f64，NaN 与不兼容类型返回 `None`。
-fn compare_scalars(left: &Scalar, right: &Scalar) -> Option<Ordering> {
+pub(crate) fn compare_scalars(left: &Scalar, right: &Scalar) -> Option<Ordering> {
     match (left, right) {
         (Scalar::Bool(a), Scalar::Bool(b)) => Some(a.cmp(b)),
         (Scalar::Utf8(a), Scalar::Utf8(b)) => Some(a.cmp(b)),
