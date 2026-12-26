@@ -841,7 +841,8 @@ fn symbol_spec_compiles_to_matching_primitives() {
         let spec: hgis_map::SymbolSpec = serde_json::from_str(json).unwrap();
         let layer = Layer::new(1, "测试", spec.into(), features);
         compile_layer(
-            &layer,
+            layer.symbol,
+            layer.features.iter(),
             &test_camera(),
             (64., 64.),
             DEFAULT_CULL_MARGIN,
@@ -858,4 +859,73 @@ fn symbol_spec_compiles_to_matching_primitives() {
     assert_eq!(scene.lines[0].style.width, 3.25);
     assert_eq!(scene.lines[0].style.color, [0., 1., 0., 0.75]);
     assert_eq!(scene.polygons[0].color, [0., 0., 1., 0.25]);
+}
+
+/// 选择跨缓存命中、重编译与平移保持可见，清空后恢复上层底色。
+#[test]
+fn highlight_survives_redraw_and_camera_change() {
+    let (device, queue) = create_test_device();
+    let red = [1., 0., 0., 1.];
+    let layers = [
+        point_layer(1, red, vec![point_geom(0., 0.), point_geom(20., 0.)]),
+        polygon_layer(2, red, vec![polygon_geom(square_ring(0., 0., 30.))]),
+    ];
+    let mut cache = SceneCache::new();
+    let compiler = SceneCompiler::new();
+    let mut camera = test_camera();
+    assert!(cache.set_highlight(&BTreeMap::from([(1, vec![0, 0])])));
+    assert!(!cache.set_highlight(&BTreeMap::from([(1, vec![0])])));
+    for x in [32, 32, 24] {
+        camera.set_center(f64::from(32 - x), 0.).unwrap();
+        let scene = cache.update(&device, &compiler, &layers, &camera).unwrap();
+        assert_eq!(scene.batches().last().unwrap().layer_ids(), &[1]);
+        let pixels = render_compiled(&device, &queue, scene, 64, 64, wgpu::Color::BLACK);
+        assert_eq!(pixels.at(x, 32), [0, 255, 255, 255]);
+        assert_eq!(pixels.at(x + 20, 32), [255, 0, 0, 255]);
+    }
+    assert_eq!(cache.stats().hits, 1);
+    assert_eq!(cache.stats().compiles, 2);
+    cache.invalidate();
+    assert_eq!(
+        cache
+            .update(&device, &compiler, &layers, &camera)
+            .unwrap()
+            .batches()
+            .len(),
+        3
+    );
+    assert!(cache.set_highlight(&BTreeMap::new()));
+    let scene = cache.update(&device, &compiler, &layers, &camera).unwrap();
+    assert_eq!(
+        render_compiled(&device, &queue, scene, 64, 64, wgpu::Color::BLACK).at(24, 32),
+        [255, 0, 0, 255]
+    );
+}
+
+/// 线面高亮共用末尾批次，隐藏、越界和视口外要素不生成叠加图元。
+#[test]
+fn highlight_line_polygon_and_visibility() {
+    let (device, queue) = create_test_device();
+    let red = [1., 0., 0., 1.];
+    let layers = [
+        polygon_layer(1, red, vec![polygon_geom(square_ring(0., 0., 20.))]),
+        line_layer(2, red, vec![line_geom(&[(-16., 0.), (16., 0.)])]),
+        point_layer(3, red, vec![point_geom(0., 10.)]).with_visible(false),
+        point_layer(4, red, vec![point_geom(500., 0.)]),
+    ];
+    let mut cache = SceneCache::new();
+    cache.set_highlight(&BTreeMap::from([
+        (1, vec![0]),
+        (2, vec![0]),
+        (3, vec![0]),
+        (4, vec![0, 99]),
+    ]));
+    let scene = cache
+        .update(&device, &SceneCompiler::new(), &layers, &test_camera())
+        .unwrap();
+    assert_eq!(scene.batches().last().unwrap().layer_ids(), &[1, 2]);
+    let pixels = render_compiled(&device, &queue, scene, 64, 64, wgpu::Color::BLACK);
+    assert_eq!(pixels.at(32, 32), [0, 255, 255, 255]);
+    let [r, g, b, _] = pixels.at(32, 22);
+    assert!(r > 0 && g > 0 && g == b && g < 255);
 }

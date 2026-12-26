@@ -584,6 +584,17 @@ impl CanvasRenderer {
         self.scheduler.request_redraw();
     }
 
+    /// 接收会话 selection().selected 的图层与行号映射，仅在选择改变时请求重绘。
+    /// 强制帧和按需帧共用场景缓存，清空选择时传入空映射。
+    pub fn set_highlight(
+        &mut self,
+        selected: &std::collections::BTreeMap<crate::LayerId, Vec<u64>>,
+    ) {
+        if self.scene_cache.set_highlight(selected) {
+            self.request_redraw();
+        }
+    }
+
     /// 是否需要下一帧（连续模式、有脏标记或待接入后台资源）。
     pub fn needs_frame(&self) -> bool {
         self.scheduler.needs_frame()

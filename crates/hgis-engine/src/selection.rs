@@ -410,6 +410,42 @@ fn check_index(collection: &FeatureCollection, index: &SelectionIndex) -> Result
 }
 
 impl Session {
+    /// 将当前选择导出为工程快照中 selection 节点的 JSON 数据，包含活动图层与各层行号。
+    pub fn selection_json(&self) -> Result<Vec<u8>> {
+        serde_json::to_vec(self.selection())
+            .map_err(|err| HgisError::Internal(format!("序列化选择集失败：{err}")))
+    }
+
+    /// 从工程选择数据段恢复选择。图层应已加载，沿用会话校验与事件机制，失败不改变选择。
+    pub fn restore_selection_json(&mut self, bytes: &[u8]) -> Result<()> {
+        let selection: crate::session::Selection = serde_json::from_slice(bytes)
+            .map_err(|err| HgisError::InvalidInput(format!("选择集数据无效：{err}")))?;
+        self.set_selection(selection.active_layer, selection.selected)
+    }
+
+    /// 从指定图层的原始集合按升序行号导出选中要素，保留属性、几何、FID 与 CRS。
+    /// 行号失效时整体报错，避免静默导出不完整的数据。
+    pub fn export_selection(
+        &self,
+        layer_id: LayerId,
+        source: &FeatureCollection,
+    ) -> Result<FeatureCollection> {
+        if self.layer(layer_id).is_none() {
+            return Err(HgisError::InvalidInput(format!("图层 {layer_id} 不存在")));
+        }
+        let rows: Vec<_> = self
+            .selection()
+            .selected
+            .get(&layer_id)
+            .into_iter()
+            .flatten()
+            .map(|&id| usize::try_from(id).unwrap_or(usize::MAX))
+            .collect();
+        source.take(&rows).map_err(|err| {
+            HgisError::InvalidInput(format!("导出图层 {layer_id} 选择集失败：{err}"))
+        })
+    }
+
     /// 按选择模式更新指定图层的选择并写回会话（其他图层选择保留，活动图层设为该图层）。
     ///
     /// 产生 `SelectionChanged` 事件（可撤销）；图层不存在时返回错误且不改变状态。
