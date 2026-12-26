@@ -931,7 +931,12 @@ epics:
         deliverable: 属性连接、一对多、汇总、字段别名、连接状态显示
         acceptance: 10 万行连接 < 1s；连接可移除并恢复
         verify: cargo test -p hgis-data join
-        status: in_progress
+        status: done
+        done_at: "2026-12-26"
+        note: >-
+          hgis-data/src/table 新增 join 模块与测试：属性哈希左连接、首条匹配、一对多展开、计数/求和/均值/最小/最大汇总、
+          字段别名、中文连接状态显示、连接移除与恢复；保留几何、Z/M、FID、CRS 与选择状态；9 项 join 测试通过，
+          10 万行连接约 66ms < 1s，全仓 CI 468/468 通过；遗留：连接恢复为内存快照，状态显示未接入 UI。
       - id: T1007
         title: 数据源修复
         size: M
@@ -953,7 +958,12 @@ epics:
         deliverable: 符号 spec 序列化、点/线/面单一符号、默认样式
         acceptance: 符号可保存/读取；渲染与 spec 一致
         verify: cargo test -p hgis-map symbol
-        status: in_progress
+        status: done
+        done_at: "2026-12-26"
+        note: >-
+          hgis-map 新增 symbol 模块：SymbolSpec 点/线/面单一符号序列化与校验、默认样式（蓝色点/实线/半透明面）、
+          FeatureLayer 可选样式与旧图层兼容；hgis-render scene 增加符号转换入口与一致性测试；
+          3 项 symbol 测试、hgis-map 32 项单测与渲染场景测试通过，无新增依赖。
       - id: T1011
         title: 类别符号
         size: M
@@ -1117,7 +1127,12 @@ epics:
         deliverable: 选择集持久化、导出、高亮叠加层、选择计数
         acceptance: 高亮不随重绘丢失；选择集可保存到工程
         verify: cargo test -p hgis-render highlight
-        status: in_progress
+        status: done
+        done_at: "2026-12-26"
+        note: >-
+          hgis-engine selection 增加工程快照持久化/恢复、JSON 导出与选中要素导出（保留属性/几何/FID/CRS）、选择计数；
+          hgis-render scene/canvas 增加点线面高亮叠加层与缓存，重绘与相机变化后保持高亮；2 项 highlight、
+          107 项 render、11 项 engine selection 测试通过；遗留：完整 .hgisproj 容器由 T1001 实现。
       - id: T1043
         title: 字段统计与汇总
         size: M
@@ -1377,7 +1392,12 @@ epics:
         deliverable: 开始/保存/放弃编辑、脏标记、事务提交、回写目标判定
         acceptance: 保存原子；放弃恢复原状；事件正确
         verify: cargo test -p hgis-engine edit_session
-        status: in_progress
+        status: done
+        done_at: "2026-12-26"
+        note: >-
+          hgis-engine 新增 edit_session 模块并调整 session/undo：开始/保存/放弃编辑、脏标记、单事务提交与事件发布、
+          回写目标判定，保存失败可重试、放弃恢复原状；8 项 edit_session 测试通过，全仓 CI 468/468 通过；
+          遗留：实际数据库事务/行版本检查/原子替换由 save_with 回调交给存储层，尚未做真实存储写入验证。
       - id: T2002
         title: 要素创建工具
         size: L
