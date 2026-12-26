@@ -912,6 +912,9 @@ epics:
         deliverable: ArcMap 风格表达式解析（引号字段、LIKE/IN/BETWEEN/IS NULL/函数）、过滤执行、错误定位
         acceptance: 50 条表达式样例通过；语法错误给出行列号
         verify: cargo test -p hgis-data where_clause
+        status: done
+        done_at: "2026-12-26"
+        note: "hgis-data 新增 where_clause 模块（lexer/parser/mod + 集成测试）：ArcMap 风格表达式、三值逻辑、过滤执行、行列号错误定位，50 条表达式样例通过；docs/32；verify 4 passed（含 50 样例），clippy 通过。"
       - id: T1006
         title: 连接与汇总
         size: M
@@ -1467,6 +1470,9 @@ epics:
         deliverable: 声明式工具定义、分类、参数、输出、环境、验证器、执行器注册
         acceptance: 示例工具可被 UI/CLI 发现并调用
         verify: cargo test -p hgis-gp registry
+        status: done
+        done_at: "2026-12-26"
+        note: "hgis-gp 新增 registry 模块（DSL/分类/参数/输出/环境/验证器/执行器注册 + 11 测试），hgis-cli 增加工具发现与调用命令；示例工具可被 CLI 发现并调用；docs/35；verify 11 passed，clippy（hgis-gp/hgis-cli）通过。"
       - id: T2021
         title: 参数系统
         size: L
