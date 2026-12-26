@@ -1,7 +1,7 @@
 # HGIS 进度看板
 
 > 本文件由 `ruby plan/tools/plan.rb board` 从 `plan/backlog.yaml` 生成，请勿手工编辑。
-> 最近生成：2026-12-26 14:07（Asia/Shanghai）
+> 最近生成：2026-12-26 20:19（Asia/Shanghai）
 
 ## 总进度
 
@@ -9,18 +9,18 @@
 | --- | --- |
 | 任务总数 | 193 |
 | 已完成 | 46（23.8%） |
-| 进行中 | 0 |
+| 进行中 | 4 |
 | 待验收 | 2 |
 | 阻塞 | 0 |
-| 当前可执行 | 35 |
+| 当前可执行 | 31 |
 
 ## 分阶段进度
 
 | 阶段 | 名称 | 总数 | 完成 | 进行中 | 阻塞 | 待验收 | 完成率 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | P0 | 底座打通 | 43 | 40 | 0 | 0 | 2 | 93.0% |
-| P1 | 制图 MVP | 57 | 5 | 0 | 0 | 0 | 8.8% |
-| P2 | 编辑 + 核心地理处理 | 45 | 1 | 0 | 0 | 0 | 2.2% |
+| P1 | 制图 MVP | 57 | 5 | 3 | 0 | 0 | 8.8% |
+| P2 | 编辑 + 核心地理处理 | 45 | 1 | 1 | 0 | 0 | 2.2% |
 | P3 | 扩展模块全量 | 28 | 0 | 0 | 0 | 0 | 0.0% |
 | P4 | 企业级 + 1.0 | 20 | 0 | 0 | 0 | 0 | 0.0% |
 
@@ -31,15 +31,22 @@
 | T0063 | P0 | ArcMap 渲染对照与 Phase 0 验收报告 | M | `人工验收` |
 | T1001 | P1 | .hgisproj 工程格式 | L | `cargo test -p hgis-engine project` |
 | T1004 | P1 | 图层属性面板 | M | `手工验收` |
-| T1006 | P1 | 连接与汇总 | M | `cargo test -p hgis-data join` |
-| T1010 | P1 | 符号模型与单一符号 | M | `cargo test -p hgis-map symbol` |
 | T1013 | P1 | 分级色彩/分级符号/比例符号 | M | `cargo test -p hgis-map graduated` |
 | T1014 | P1 | 点密度符号 | M | `cargo test -p hgis-map dotdensity` |
 | T1015 | P1 | 规则符号 | M | `cargo test -p hgis-map rules` |
 | T1030 | P1 | 标注表达式与字段解析 | M | `cargo test -p hgis-map label_expr` |
 | T1031 | P1 | 标注布局引擎 | L | `cargo bench -p hgis-render labels` |
 | T1040 | P1 | 属性表 UI | L | `xcodebuild test + 性能脚本` |
-| T1042 | P1 | 选择集与高亮渲染 | M | `cargo test -p hgis-render highlight` |
+| T1043 | P1 | 字段统计与汇总 | M | `cargo test -p hgis-data stats` |
+| T1050 | P1 | 布局模型 | L | `cargo test -p hgis-map layout` |
+| T1070 | P1 | XYZ/TMS 瓦片图层与 WMS/WMTS | M | `cargo test -p hgis-data tiles` |
+
+## 进行中
+
+- T1006 连接与汇总（E10）
+- T1010 符号模型与单一符号（E11）
+- T1042 选择集与高亮渲染（E13）
+- T2001 编辑会话与事务（E20）
 
 ## 待验收
 
