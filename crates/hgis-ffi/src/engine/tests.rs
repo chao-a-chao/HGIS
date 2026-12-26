@@ -79,7 +79,11 @@ fn default_engine_state_and_commands() {
     assert_eq!(add.title, "添加图层");
     assert_eq!(add.category, "layer");
     assert_eq!(add.params.len(), 4, "layer.add 参数字段");
-    let name = add.params.iter().find(|field| field.name == "name").expect("name");
+    let name = add
+        .params
+        .iter()
+        .find(|field| field.name == "name")
+        .expect("name");
     assert_eq!(name.kind, "string");
     assert!(name.required);
     assert_eq!(name.default_json, None);
@@ -404,18 +408,31 @@ fn open_file_publishes_project_crs_changed_and_round_trips() {
         .execute("layer.open_file".to_string(), params, false)
         .expect("打开 GeoJSON");
     assert_eq!(result.command_id, "layer.open_file");
-    assert!(result.events.iter().any(|event| matches!(
-        event,
-        EngineEventDto::ProjectCrsChanged { crs: Some(crs) } if crs == "EPSG:4326"
-    )), "应发布 ProjectCrsChanged：{:?}", result.events);
-    assert!(result.events.iter().any(|event| matches!(event, EngineEventDto::LayerAdded { .. })));
+    assert!(
+        result.events.iter().any(|event| matches!(
+            event,
+            EngineEventDto::ProjectCrsChanged { crs: Some(crs) } if crs == "EPSG:4326"
+        )),
+        "应发布 ProjectCrsChanged：{:?}",
+        result.events
+    );
+    assert!(
+        result
+            .events
+            .iter()
+            .any(|event| matches!(event, EngineEventDto::LayerAdded { .. }))
+    );
     assert_eq!(engine.project().unwrap().crs.as_deref(), Some("EPSG:4326"));
 
     let undone = engine.undo().expect("撤销").expect("有记录");
-    assert!(undone.events.iter().any(|event| matches!(
-        event,
-        EngineEventDto::ProjectCrsChanged { crs: None }
-    )), "撤销应还原工程 CRS：{:?}", undone.events);
+    assert!(
+        undone
+            .events
+            .iter()
+            .any(|event| matches!(event, EngineEventDto::ProjectCrsChanged { crs: None })),
+        "撤销应还原工程 CRS：{:?}",
+        undone.events
+    );
     assert_eq!(engine.project().unwrap().crs, None);
     assert!(engine.layers().unwrap().is_empty());
 }

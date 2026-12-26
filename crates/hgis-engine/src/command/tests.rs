@@ -271,10 +271,7 @@ fn metadata_serialization_and_builtin_registry() {
         .expect("view")
         .metadata()
         .clone();
-    assert!(
-        !view_set.undoable,
-        "高频相机交互不进入撤销栈"
-    );
+    assert!(!view_set.undoable, "高频相机交互不进入撤销栈");
 
     let metadata = registry.metadata();
     let text = serde_json::to_string(&metadata).expect("序列化");
@@ -1137,18 +1134,22 @@ fn non_undoable_view_set_does_not_touch_history() {
     assert_eq!(history.undo_depth(), 1);
 
     // 撤销仍回退到添加图层之前
-    let outcome = bus.undo(&mut session, &mut history).expect("撤销").expect("有记录");
+    let outcome = bus
+        .undo(&mut session, &mut history)
+        .expect("撤销")
+        .expect("有记录");
     assert_eq!(outcome.label, "添加图层");
     assert!(session.layers().is_empty());
     assert_eq!(history.undo_depth(), 0);
 }
 
-
 #[test]
 fn builtin_open_file_command_adds_layers_sets_crs_and_fits_view_undoable() {
     use std::path::Path;
 
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures");
     let bus = bus();
     let mut session = test_session();
     let mut history = UndoStack::new();
@@ -1183,7 +1184,10 @@ fn builtin_open_file_command_adds_layers_sets_crs_and_fits_view_undoable() {
     assert_eq!(session.layers().len(), 1);
     let layer = &session.layers()[0];
     assert_eq!(layer.name, "sample");
-    assert_eq!(layer.source.as_deref(), Some(geojson.to_string_lossy().as_ref()));
+    assert_eq!(
+        layer.source.as_deref(),
+        Some(geojson.to_string_lossy().as_ref())
+    );
     assert_eq!(layer.symbol.as_deref(), Some("point:blue"));
     assert_eq!(session.project().crs.as_deref(), Some("EPSG:4326"));
 
@@ -1194,7 +1198,11 @@ fn builtin_open_file_command_adds_layers_sets_crs_and_fits_view_undoable() {
     assert!(view.scale > 0.0 && view.scale.is_finite());
     assert_eq!((view.viewport_width, view.viewport_height), (800.0, 600.0));
     let expected_scale: f64 = (800.0_f64 / (5.07 * 1.1)).min(600.0 / (8.67 * 1.1));
-    assert!((view.scale - expected_scale).abs() < 1e-6, "scale={}", view.scale);
+    assert!(
+        (view.scale - expected_scale).abs() < 1e-6,
+        "scale={}",
+        view.scale
+    );
 
     // 事件按顺序：图层 → CRS → 视图
     assert!(matches!(outcome.events[0], EngineEvent::LayerAdded { .. }));
@@ -1209,7 +1217,10 @@ fn builtin_open_file_command_adds_layers_sets_crs_and_fits_view_undoable() {
     assert_eq!(history.undo_label(), Some("打开数据文件"));
 
     // 撤销：图层、CRS 与视图一起还原
-    let undone = bus.undo(&mut session, &mut history).expect("撤销").expect("有记录");
+    let undone = bus
+        .undo(&mut session, &mut history)
+        .expect("撤销")
+        .expect("有记录");
     assert_eq!(undone.label, "打开数据文件");
     assert!(session.layers().is_empty());
     assert_eq!(session.project().crs, None);
@@ -1218,7 +1229,10 @@ fn builtin_open_file_command_adds_layers_sets_crs_and_fits_view_undoable() {
     assert_eq!(session.view().viewport_width, 800.0);
 
     // 重做：再次得到图层与 CRS
-    let redone = bus.redo(&mut session, &mut history).expect("重做").expect("有记录");
+    let redone = bus
+        .redo(&mut session, &mut history)
+        .expect("重做")
+        .expect("有记录");
     assert_eq!(redone.label, "打开数据文件");
     assert_eq!(session.layers().len(), 1);
     assert_eq!(session.project().crs.as_deref(), Some("EPSG:4326"));
@@ -1237,11 +1251,20 @@ fn builtin_open_file_command_adds_layers_sets_crs_and_fits_view_undoable() {
         .expect("打开 GeoPackage");
     assert_eq!(session.layers().len(), 3);
     assert_eq!(session.layers()[1].name, "Cities");
-    assert_eq!(session.layers()[1].source.as_deref(), Some(format!("{}#cities", gpkg.to_string_lossy()).as_str()));
+    assert_eq!(
+        session.layers()[1].source.as_deref(),
+        Some(format!("{}#cities", gpkg.to_string_lossy()).as_str())
+    );
     assert_eq!(session.layers()[2].name, "Roads");
     assert_eq!(session.layers()[2].symbol.as_deref(), Some("line:blue"));
     assert_eq!(session.view(), before_view);
-    assert_eq!(outcome.value.as_ref().unwrap()["layers"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        outcome.value.as_ref().unwrap()["layers"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
     assert_eq!(history.undo_depth(), 2);
 
     // 指定 GeoPackage 图层 + 重命名

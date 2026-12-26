@@ -16,7 +16,8 @@ use hgis_data::{GeoPackage, GeoTiff, read_geojson};
 use hgis_geom::{Extent, GeoArrowType};
 
 /// 当前 `layer.open_file` 支持的数据文件扩展名（小写，不含点）。
-pub const SUPPORTED_EXTENSIONS: &[&str] = &["shp", "gpkg", "geojson", "json", "ndjson", "tif", "tiff"];
+pub const SUPPORTED_EXTENSIONS: &[&str] =
+    &["shp", "gpkg", "geojson", "json", "ndjson", "tif", "tiff"];
 
 /// 工程文件扩展名（打开入口识别并给出可读提示）。
 pub const PROJECT_EXTENSION: &str = "hgisproj";
@@ -153,7 +154,11 @@ fn open_shapefile(path: &Path, stem: &str, source: &str) -> Result<Vec<OpenedLay
     }])
 }
 
-fn open_geopackage(path: &Path, path_text: &str, layer_filter: Option<&str>) -> Result<Vec<OpenedLayer>> {
+fn open_geopackage(
+    path: &Path,
+    path_text: &str,
+    layer_filter: Option<&str>,
+) -> Result<Vec<OpenedLayer>> {
     let gpkg = GeoPackage::open(path)?;
     let infos = gpkg.layers()?;
     let selected: Vec<_> = match layer_filter {
@@ -282,7 +287,10 @@ pub fn union_extents(extents: impl IntoIterator<Item = Extent>) -> Option<Extent
         max_x = max_x.max(extent.max_x);
         max_y = max_y.max(extent.max_y);
     }
-    if [min_x, min_y, max_x, max_y].iter().all(|value| value.is_finite()) {
+    if [min_x, min_y, max_x, max_y]
+        .iter()
+        .all(|value| value.is_finite())
+    {
         Some(Extent::new(min_x, min_y, max_x, max_y).unwrap_or(first))
     } else {
         None
@@ -292,10 +300,17 @@ pub fn union_extents(extents: impl IntoIterator<Item = Extent>) -> Option<Extent
 /// Shapefile 几何族辅助（供测试断言）。
 pub fn shape_type_shape(shape_type: ShapeType) -> &'static str {
     match shape_type {
-        ShapeType::Point | ShapeType::PointZ | ShapeType::PointM | ShapeType::MultiPoint
-        | ShapeType::MultiPointZ | ShapeType::MultiPointM => "point",
+        ShapeType::Point
+        | ShapeType::PointZ
+        | ShapeType::PointM
+        | ShapeType::MultiPoint
+        | ShapeType::MultiPointZ
+        | ShapeType::MultiPointM => "point",
         ShapeType::PolyLine | ShapeType::PolyLineZ | ShapeType::PolyLineM => "line",
-        ShapeType::Polygon | ShapeType::PolygonZ | ShapeType::PolygonM | ShapeType::MultiPatch
+        ShapeType::Polygon
+        | ShapeType::PolygonZ
+        | ShapeType::PolygonM
+        | ShapeType::MultiPatch
         | ShapeType::Null => "polygon",
     }
 }
@@ -330,7 +345,8 @@ mod tests {
 
     #[test]
     fn opens_geojson_metadata_and_warnings() {
-        let layers = open_data(&fixture("sample.geojson"), None, Some("测试点")).expect("打开 GeoJSON");
+        let layers =
+            open_data(&fixture("sample.geojson"), None, Some("测试点")).expect("打开 GeoJSON");
         assert_eq!(layers.len(), 1);
         let layer = &layers[0];
         assert_eq!(layer.name, "测试点");

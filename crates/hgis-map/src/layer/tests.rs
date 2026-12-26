@@ -129,7 +129,10 @@ fn layers_scale_range_boundaries_and_validation() {
     assert!(!exact.contains(1000.1));
 
     // 派生修改不破坏原值，非法修改被拒绝。
-    assert_eq!(range.with_min(Some(100.0)).unwrap().min_denominator(), Some(100.0));
+    assert_eq!(
+        range.with_min(Some(100.0)).unwrap().min_denominator(),
+        Some(100.0)
+    );
     assert_eq!(range.with_max(None).unwrap().max_denominator(), None);
     assert!(is_invalid_input(range.with_min(Some(6000.0))));
     assert!(is_invalid_input(range.with_max(Some(500.0))));
@@ -177,8 +180,14 @@ fn layers_lock_granularity_inheritance_and_guards() {
 
     // 合并与链式构造。
     assert_eq!(LayerLock::CONTENT | LayerLock::POSITION, LayerLock::ALL);
-    assert_eq!(LayerLock::CONTENT.union(LayerLock::CONTENT), LayerLock::CONTENT);
-    assert_eq!(LayerLock::NONE.union(LayerLock::POSITION), LayerLock::POSITION);
+    assert_eq!(
+        LayerLock::CONTENT.union(LayerLock::CONTENT),
+        LayerLock::CONTENT
+    );
+    assert_eq!(
+        LayerLock::NONE.union(LayerLock::POSITION),
+        LayerLock::POSITION
+    );
     assert_eq!(LayerLock::NONE.with_content(true), LayerLock::CONTENT);
     assert_eq!(LayerLock::NONE.with_position(true), LayerLock::POSITION);
     assert_eq!(
@@ -248,9 +257,15 @@ fn layers_selection_modes_apply() {
         hits(&[1, 2, 3, 4])
     );
     // 移除：差集。
-    assert_eq!(SelectionMode::Remove.apply(&current, &incoming), hits(&[1, 2]));
+    assert_eq!(
+        SelectionMode::Remove.apply(&current, &incoming),
+        hits(&[1, 2])
+    );
     // 交集：交集。
-    assert_eq!(SelectionMode::Intersect.apply(&current, &incoming), hits(&[3]));
+    assert_eq!(
+        SelectionMode::Intersect.apply(&current, &incoming),
+        hits(&[3])
+    );
 
     // 空集合边界。
     let empty = BTreeSet::new();
@@ -314,7 +329,10 @@ fn layers_selection_display_modes_and_feature_state() {
         SelectionDisplayMode::Hidden.feature_display(false),
         FeatureDisplay::Normal
     );
-    assert_eq!(SelectionDisplayMode::default(), SelectionDisplayMode::Highlight);
+    assert_eq!(
+        SelectionDisplayMode::default(),
+        SelectionDisplayMode::Highlight
+    );
 
     // 要素图层：选择集 + 显示模式 + 图层有效可见性共同决定显示状态。
     let layer = FeatureLayer::new(1, "道路")
@@ -353,8 +371,14 @@ fn layers_selection_display_modes_and_feature_state() {
         hits(&[1, 2, 3])
     );
     // 隐藏选中模式下，选中要素隐藏、未选中正常。
-    assert_eq!(layers.feature_display(1, 2).unwrap(), FeatureDisplay::Hidden);
-    assert_eq!(layers.feature_display(1, 4).unwrap(), FeatureDisplay::Normal);
+    assert_eq!(
+        layers.feature_display(1, 2).unwrap(),
+        FeatureDisplay::Hidden
+    );
+    assert_eq!(
+        layers.feature_display(1, 4).unwrap(),
+        FeatureDisplay::Normal
+    );
 
     layers
         .apply_selection(1, SelectionMode::Add, &hits(&[4]))
@@ -374,13 +398,22 @@ fn layers_selection_display_modes_and_feature_state() {
     layers
         .set_selection_display(1, SelectionDisplayMode::OnlySelected)
         .unwrap();
-    assert_eq!(layers.feature_display(1, 2).unwrap(), FeatureDisplay::Highlighted);
-    assert_eq!(layers.feature_display(1, 9).unwrap(), FeatureDisplay::Hidden);
+    assert_eq!(
+        layers.feature_display(1, 2).unwrap(),
+        FeatureDisplay::Highlighted
+    );
+    assert_eq!(
+        layers.feature_display(1, 9).unwrap(),
+        FeatureDisplay::Hidden
+    );
     // 清空选择。
     layers
         .apply_selection(1, SelectionMode::New, &BTreeSet::new())
         .unwrap();
-    assert_eq!(layers.feature_display(1, 2).unwrap(), FeatureDisplay::Hidden);
+    assert_eq!(
+        layers.feature_display(1, 2).unwrap(),
+        FeatureDisplay::Hidden
+    );
 
     // 底图不参与选择与选择显示；组不支持选择命中。
     assert!(is_invalid_input(layers.apply_selection(
@@ -487,7 +520,10 @@ fn layers_group_visibility_and_scale_propagation() {
     layers.apply_scale(Some(1500.0)).unwrap();
     assert_eq!(layers.visible_order(), vec![1, 2, 3, 4]);
     for id in [10, 20, 1, 2, 3, 4] {
-        assert!(layers.find(id).unwrap().effective_visible(), "图层 {id} 应可见");
+        assert!(
+            layers.find(id).unwrap().effective_visible(),
+            "图层 {id} 应可见"
+        );
     }
     assert_eq!(layers.find(1).unwrap().in_scale(), Some(true));
     assert_eq!(layers.find(10).unwrap().in_scale(), None);
@@ -522,7 +558,10 @@ fn layers_group_visibility_and_scale_propagation() {
     assert_eq!(layers.visible_order(), vec![1, 3, 4]);
 
     // 边界闭区间：2000 时要素 2 仍可见；纯查询不修改当前标记。
-    assert_eq!(layers.visible_at_scale(Some(2000.0)).unwrap(), vec![1, 2, 3, 4]);
+    assert_eq!(
+        layers.visible_at_scale(Some(2000.0)).unwrap(),
+        vec![1, 2, 3, 4]
+    );
     assert_eq!(layers.visible_order(), vec![1, 3, 4]);
     assert_eq!(layers.scale_denominator(), Some(2500.0));
 
@@ -557,7 +596,10 @@ fn layers_group_visibility_and_scale_propagation() {
 
     // 组比例范围同样约束纯查询。
     assert_eq!(layers.visible_at_scale(Some(1500.0)).unwrap(), vec![4]);
-    assert_eq!(layers.visible_at_scale(Some(2000.0)).unwrap(), vec![1, 2, 3, 4]);
+    assert_eq!(
+        layers.visible_at_scale(Some(2000.0)).unwrap(),
+        vec![1, 2, 3, 4]
+    );
 
     // 设置不存在的图层或非法比例。
     assert!(is_invalid_input(
@@ -681,7 +723,10 @@ fn layers_scale_switch_keeps_structure_and_order() {
     assert_eq!(layers.node_ids(), base_nodes);
     assert_eq!(flat_ids(&layers), base_order);
     assert_eq!(root_ids(&layers), vec![10, 2, 3]);
-    assert_eq!(layers.find(10).unwrap().scale_range(), ScaleRange::new(None, Some(10000.0)).unwrap());
+    assert_eq!(
+        layers.find(10).unwrap().scale_range(),
+        ScaleRange::new(None, Some(10000.0)).unwrap()
+    );
     assert!(!layers.find(20).unwrap().as_group().unwrap().expanded);
 
     // 逐个比例检查：切换前后结构一致，且与纯查询结果一致，重复应用幂等。
@@ -694,8 +739,16 @@ fn layers_scale_switch_keeps_structure_and_order() {
         (None, base_order.clone()),
     ] {
         layers.apply_scale(scale).unwrap();
-        assert_eq!(structure(&layers), baseline, "比例 {scale:?} 切换后结构必须不变");
-        assert_eq!(flat_ids(&layers), base_order, "比例 {scale:?} 切换后顺序必须不变");
+        assert_eq!(
+            structure(&layers),
+            baseline,
+            "比例 {scale:?} 切换后结构必须不变"
+        );
+        assert_eq!(
+            flat_ids(&layers),
+            base_order,
+            "比例 {scale:?} 切换后顺序必须不变"
+        );
         assert_eq!(layers.visible_order(), expected_visible);
         assert_eq!(layers.visible_at_scale(scale).unwrap(), expected_visible);
         assert!(
@@ -785,11 +838,7 @@ fn layers_flatten_order_and_group_paths() {
             "甲组",
             vec![
                 feature(1, "要素一"),
-                group(
-                    20,
-                    "乙组",
-                    vec![feature(2, "要素二"), basemap(3, "底图三")],
-                ),
+                group(20, "乙组", vec![feature(2, "要素二"), basemap(3, "底图三")]),
             ],
         )
         .with_visible(false),
@@ -828,21 +877,25 @@ fn layers_flatten_order_and_group_paths() {
     assert_eq!(flat[4].group_path, vec![30]);
     // 名称与底图地址。
     assert_eq!(
-        flat.iter().map(|layer| layer.name.as_str()).collect::<Vec<_>>(),
+        flat.iter()
+            .map(|layer| layer.name.as_str())
+            .collect::<Vec<_>>(),
         vec!["要素一", "要素二", "底图三", "要素四", "要素五"]
     );
-    assert_eq!(
-        layers.find(3).unwrap().as_basemap().unwrap().url,
-        ""
-    );
+    assert_eq!(layers.find(3).unwrap().as_basemap().unwrap().url, "");
     let basemap_with_url = BasemapLayer::new(9, "街道底图")
         .unwrap()
         .with_url("https://tiles.example/street/{z}/{x}/{y}.png");
-    assert_eq!(basemap_with_url.url, "https://tiles.example/street/{z}/{x}/{y}.png");
+    assert_eq!(
+        basemap_with_url.url,
+        "https://tiles.example/street/{z}/{x}/{y}.png"
+    );
 
     // 甲组不可见：其子树有效不可见，但自身 visible 开关仍为 true；可见顺序过滤掉它们。
     assert_eq!(
-        flat.iter().map(|layer| layer.effective_visible).collect::<Vec<_>>(),
+        flat.iter()
+            .map(|layer| layer.effective_visible)
+            .collect::<Vec<_>>(),
         vec![false, false, false, true, true]
     );
     assert!(flat.iter().all(|layer| layer.visible));
@@ -1066,41 +1119,72 @@ fn layers_insert_remove_unique_ids_and_validation() {
     layers.insert_node(feature(3, "三"), Some(0)).unwrap();
     assert_eq!(root_ids(&layers), vec![3, 1, 2]);
     let snapshot = layers.clone();
-    assert!(is_invalid_input(layers.insert_node(feature(4, "四"), Some(4))));
+    assert!(is_invalid_input(
+        layers.insert_node(feature(4, "四"), Some(4))
+    ));
     assert_eq!(layers, snapshot);
 
     // 重复 ID：根级重复、嵌套子树与现有 ID 重复、子树内部重复、组自身与其子 ID 重复。
-    assert!(is_invalid_input(layers.insert_node(feature(1, "重复"), None)));
     assert!(is_invalid_input(
-        layers.insert_node(group(10, "组", vec![feature(2, "嵌套重复")]), None)
+        layers.insert_node(feature(1, "重复"), None)
     ));
-    assert!(is_invalid_input(
-        layers.insert_node(group(10, "组", vec![feature(10, "自重复")]), None)
-    ));
-    assert!(is_invalid_input(
-        layers.insert_node(group(10, "组", vec![feature(11, "A"), feature(11, "B")]), None)
-    ));
+    assert!(is_invalid_input(layers.insert_node(
+        group(10, "组", vec![feature(2, "嵌套重复")]),
+        None
+    )));
+    assert!(is_invalid_input(layers.insert_node(
+        group(10, "组", vec![feature(10, "自重复")]),
+        None
+    )));
+    assert!(is_invalid_input(layers.insert_node(
+        group(10, "组", vec![feature(11, "A"), feature(11, "B")]),
+        None
+    )));
     assert_eq!(layers, snapshot);
 
     // 向组插入：目标必须是组、索引不越界、ID 唯一。
     layers.insert_node(group(10, "组", vec![]), None).unwrap();
-    layers.insert_into_group(10, None, feature(5, "五")).unwrap();
-    layers.insert_into_group(10, Some(0), feature(6, "六")).unwrap();
+    layers
+        .insert_into_group(10, None, feature(5, "五"))
+        .unwrap();
+    layers
+        .insert_into_group(10, Some(0), feature(6, "六"))
+        .unwrap();
     assert_eq!(child_ids(&layers, 10), vec![6, 5]);
     let snapshot = layers.clone();
-    assert!(is_invalid_input(layers.insert_into_group(1, None, feature(7, "目标非组"))));
-    assert!(is_invalid_input(layers.insert_into_group(999, None, feature(7, "目标不存在"))));
-    assert!(is_invalid_input(layers.insert_into_group(10, Some(3), feature(7, "越界"))));
-    assert!(is_invalid_input(layers.insert_into_group(10, None, feature(6, "ID 重复"))));
+    assert!(is_invalid_input(layers.insert_into_group(
+        1,
+        None,
+        feature(7, "目标非组")
+    )));
+    assert!(is_invalid_input(layers.insert_into_group(
+        999,
+        None,
+        feature(7, "目标不存在")
+    )));
+    assert!(is_invalid_input(layers.insert_into_group(
+        10,
+        Some(3),
+        feature(7, "越界")
+    )));
+    assert!(is_invalid_input(layers.insert_into_group(
+        10,
+        None,
+        feature(6, "ID 重复")
+    )));
     let mut blank_name = feature(0, "占位");
     blank_name.as_feature_mut().unwrap().name = "  ".to_string();
-    assert!(is_invalid_input(layers.insert_into_group(10, None, blank_name)));
+    assert!(is_invalid_input(
+        layers.insert_into_group(10, None, blank_name)
+    ));
     assert_eq!(layers, snapshot);
 
     // 新插入节点按当前比例计算有效可见（隐藏组内的新节点立即隐藏）。
     layers.apply_scale(Some(1000.0)).unwrap();
     layers.set_visible(10, false).unwrap();
-    layers.insert_into_group(10, None, feature(7, "七")).unwrap();
+    layers
+        .insert_into_group(10, None, feature(7, "七"))
+        .unwrap();
     assert!(!layers.find(7).unwrap().effective_visible());
     layers.set_visible(10, true).unwrap();
     assert!(layers.find(7).unwrap().effective_visible());
@@ -1260,7 +1344,14 @@ fn layers_serialization_roundtrip() {
 #[test]
 fn layers_basemap_and_feature_are_distinguishable() {
     let layers = MapLayers::with_roots(vec![
-        group(10, "底图组", vec![basemap(1, "影像底图").with_scale_range(ScaleRange::new(None, Some(2000.0)).unwrap())]),
+        group(
+            10,
+            "底图组",
+            vec![
+                basemap(1, "影像底图")
+                    .with_scale_range(ScaleRange::new(None, Some(2000.0)).unwrap()),
+            ],
+        ),
         feature(2, "道路"),
         basemap(3, "注记底图").with_visible(false),
     ])
@@ -1268,8 +1359,14 @@ fn layers_basemap_and_feature_are_distinguishable() {
 
     let flat = layers.flatten();
     assert_eq!(
-        flat.iter().map(|layer| (layer.id, layer.kind)).collect::<Vec<_>>(),
-        vec![(1, LayerKind::Basemap), (2, LayerKind::Feature), (3, LayerKind::Basemap)]
+        flat.iter()
+            .map(|layer| (layer.id, layer.kind))
+            .collect::<Vec<_>>(),
+        vec![
+            (1, LayerKind::Basemap),
+            (2, LayerKind::Feature),
+            (3, LayerKind::Basemap)
+        ]
     );
     assert_eq!(layers.find(3).unwrap().kind(), LayerKind::Basemap);
     assert_eq!(layers.find(2).unwrap().kind(), LayerKind::Feature);
@@ -1286,12 +1383,19 @@ fn layers_basemap_and_feature_are_distinguishable() {
     // 底图不支持选择显示，不参与 feature_display；要素图层支持。
     assert!(is_invalid_input(layers.feature_display(3, 1)));
     assert!(is_invalid_input(layers.feature_display(1, 1)));
-    assert_eq!(layers.feature_display(2, 1).unwrap(), FeatureDisplay::Normal);
+    assert_eq!(
+        layers.feature_display(2, 1).unwrap(),
+        FeatureDisplay::Normal
+    );
     // 底图锁定与比例范围照常生效。
     let mut layers = layers;
-    layers.set_scale_range(1, ScaleRange::new(None, Some(1000.0)).unwrap()).unwrap();
+    layers
+        .set_scale_range(1, ScaleRange::new(None, Some(1000.0)).unwrap())
+        .unwrap();
     layers.apply_scale(Some(2000.0)).unwrap();
     assert!(!layers.find(1).unwrap().effective_visible()); // 2000 > 1000
     assert!(layers.visible_at_scale(Some(1000.0)).unwrap().contains(&1));
-    assert!(is_invalid_input(layers.set_selection_display(3, SelectionDisplayMode::Hidden)));
+    assert!(is_invalid_input(
+        layers.set_selection_display(3, SelectionDisplayMode::Hidden)
+    ));
 }

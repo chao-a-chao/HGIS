@@ -35,13 +35,13 @@ mod tests;
 pub use manager::{
     DEFAULT_TILE_SIZE, RasterConfig, RasterLayer, RasterLayerStats, RasterManager, RasterStats,
 };
-pub use renderer::RasterRenderer;
-pub use source::{RasterLevel, RasterTileSource, SyntheticRasterSource};
 pub use raster_symbol::{
     ClassificationMethod, ClassificationSpec, RasterClass, RasterClassification, RasterHistogram,
     RasterSampleStats, RasterSymbolSpec, ResolvedRasterSymbol, RgbMapping, StretchMethod,
     UniqueValueEntry, UniqueValuesSpec,
 };
+pub use renderer::RasterRenderer;
+pub use source::{RasterLevel, RasterTileSource, SyntheticRasterSource};
 pub use stretch::{ColorRamp, RampStop, Stretch, StretchLut, ValueRange};
 pub use tile::{BandCombination, RasterTileKey, TileImage, TileImageLru};
 

@@ -229,9 +229,9 @@ fn event_to_dto(event: &EngineEvent) -> EngineEventDto {
         EngineEvent::ViewChanged { view } => EngineEventDto::ViewChanged {
             view: (*view).into(),
         },
-        EngineEvent::ProjectCrsChanged { crs } => EngineEventDto::ProjectCrsChanged {
-            crs: crs.clone(),
-        },
+        EngineEvent::ProjectCrsChanged { crs } => {
+            EngineEventDto::ProjectCrsChanged { crs: crs.clone() }
+        }
         other => EngineEventDto::Unknown {
             debug: format!("{other:?}"),
         },

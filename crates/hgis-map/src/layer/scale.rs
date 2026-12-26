@@ -110,12 +110,8 @@ impl ScaleRange {
         if !denominator.is_finite() || denominator <= 0.0 {
             return false;
         }
-        let above_min = self
-            .min_denominator
-            .is_none_or(|min| denominator >= min);
-        let below_max = self
-            .max_denominator
-            .is_none_or(|max| denominator <= max);
+        let above_min = self.min_denominator.is_none_or(|min| denominator >= min);
+        let below_max = self.max_denominator.is_none_or(|max| denominator <= max);
         above_min && below_max
     }
 }
