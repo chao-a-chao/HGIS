@@ -837,6 +837,15 @@ epics:
         deliverable: 基准脚本与报告（打开、首屏、属性分页）
         acceptance: 首屏 < 2s；无 UI 阻塞
         verify: cargo xtask bench gpkg
+        status: done
+        done_at: "2026-12-26"
+        note: >-
+          hgis-bench 新增 gpkg 模块（L4，仅依赖 hgis-data/rusqlite，不依赖 hgis-engine）：确定性合成 100 万点 GeoPackage
+          （GPB 几何 + R-tree + 384B 描述，540.8 MiB，校验和 c573510516a746a0），metadata.json 配置匹配时复用；
+          cargo xtask bench gpkg 实测：打开 P95 0.36~2.15ms，首屏（R-tree bbox + 字段裁剪首批 200 要素）5 轮 P95
+          54.5~85.1ms < 2000ms，属性分页 10 页×200 行平均 0.09ms，UI 心跳最大停顿 ~3ms < 100ms 无阻塞，退出码 0；
+          报告写出 target/bench-results/gpkg-report.json/.md（schema hgis.gpkg-bench.v1）；口径见 docs/36；
+          cargo xtask ci 464/464 通过；边界：不含 GPU 绘制与 SwiftUI 壳调度。
       - id: T0062
         title: 脏数据回归集
         size: M
